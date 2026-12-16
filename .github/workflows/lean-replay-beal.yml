@@ -92,13 +92,31 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           ls -la "$HOME/.local/bin/" | tee "$EV/comparator-bin-ls.txt"
 
+      - name: Build landrun + lean4export from source (Comparator deps; run-2 missing-landrun fix)
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          git clone --depth 1 https://github.com/Zouuup/landrun "$RUNNER_TEMP/landrun-src" 2>&1 | tee "$EV/landrun-clone.log"
+          git -C "$RUNNER_TEMP/landrun-src" rev-parse HEAD | tee "$EV/landrun-rev.txt"
+          cd "$RUNNER_TEMP/landrun-src" && make 2>&1 | tee "$EV/landrun-build.log" || cargo build --release 2>&1 | tee -a "$EV/landrun-build.log"
+          LR=$(find . -name landrun -type f \( -perm -u+x -o -name landrun \) | head -1); echo "landrun bin: $LR" | tee -a "$EV/landrun-build.log"
+          cp "$LR" "$HOME/.local/bin/landrun" 2>/dev/null || find . -name landrun -type f -exec cp {} "$HOME/.local/bin/landrun" \; 2>/dev/null || echo 'landrun locate FAILED' | tee -a "$EV/landrun-build.log"
+          git clone --depth 1 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
+          git -C "$RUNNER_TEMP/lean4export-src" rev-parse HEAD | tee "$EV/lean4export-rev.txt"
+          cd "$RUNNER_TEMP/lean4export-src" && lake build 2>&1 | tee "$EV/lean4export-build.log"
+          LE=$(find .lake/build/bin -name lean4export -type f 2>/dev/null | head -1); echo "lean4export bin: $LE" | tee -a "$EV/lean4export-build.log"
+          cp "$LE" "$HOME/.local/bin/lean4export" 2>/dev/null || echo 'lean4export locate FAILED' | tee -a "$EV/lean4export-build.log"
+          export PATH="$HOME/.local/bin:$PATH"
+          which landrun lean4export comparator | tee "$EV/toolchain-paths.txt" || true
+          landrun --help 2>&1 | head -n 5 | tee -a "$EV/toolchain-paths.txt" || true
+
       - name: Comparator check (BealConjecture.beal_conjecture, standard axioms only)
         working-directory: ${{ runner.temp }}/upstream/lean
         run: |
           export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
           EV="$RUNNER_TEMP/evidence"
           command -v comparator | tee "$EV/comparator-which.txt" || echo 'comparator NOT on PATH' | tee -a "$EV/comparator-which.txt"
-          lake env comparator ComparatorChallenges/Beal.json 2>&1 | tee "$EV/beal-comparator.log"; st=${PIPESTATUS[0]}
+          COMPARATOR_LANDRUN="$HOME/.local/bin/landrun" COMPARATOR_LEAN4EXPORT="$HOME/.local/bin/lean4export" lake env comparator ComparatorChallenges/Beal.json 2>&1 | tee "$EV/beal-comparator.log"; st=${PIPESTATUS[0]}
           echo "COMPARATOR_EXIT=$st" | tee -a "$EV/beal-comparator.log"
           grep -E 'sorryAx|error:' "$EV/beal-build.log" "$EV/beal-comparator.log" && exit 1 || true
           exit $st
