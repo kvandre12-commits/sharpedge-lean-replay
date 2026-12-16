@@ -1,0 +1,85 @@
+# SharpEdge T1 Lean replay — Beal formalization (pinned).
+# Runs IN THIS MIRROR repo (kvandre12-commits/sharpedge-lean-replay), fetching
+# upstream openai/math at a pinned commit. Pins verified 2026-12-16:
+#   lean-toolchain : leanprover/lean4:v4.34.1
+#   mathlib rev    : d13f23b723b8a846827a245b89c10fc7d3f11612  (lake-manifest.json)
+# Comparator usage per upstream ComparatorChallenges/README.md:
+#   lake update && lake exe cache get && lake env comparator ComparatorChallenges/Beal.json
+# Requires comparator + landrun + lean4export on PATH (upstream README).
+# Trigger: workflow_dispatch (manual) or push to main.
+name: lean-replay-beal
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  replay-beal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330          # Mathlib cache miss + 655-file subtree is slow; fail honestly
+    env:
+      GLIBC_TUNABLES: glibc.malloc.mmap_max=0   # upstream README mmap workaround
+      OAI_COMMIT: d8a83e95f2784780115951f4e26343f0de305676
+    steps:
+      - name: Check out SharpEdge challenge bundle (this repo)
+        uses: actions/checkout@v4
+
+      - name: Fetch pinned upstream snapshot (openai/math @ OAI_COMMIT)
+        run: |
+          mkdir -p $RUNNER_TEMP/upstream
+          cd $RUNNER_TEMP/upstream
+          curl -sL "https://github.com/openai/math/archive/${OAI_COMMIT}.tar.gz" -o src.tgz
+          echo "$(sha256sum src.tgz)" | tee ../upstream-tarball.sha256
+          tar xzf src.tgz --strip-components=1
+          test -f lean/OAI/NumberTheory/Beal/GCD.lean
+          cat lean/lean-toolchain
+
+      - name: Install Lean toolchain (pinned v4.34.1)
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build ONLY the Beal targets (pinned deps via lake-manifest)
+        working-directory: ${{ runner.temp }}/upstream/lean
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lake update 2>&1 | tee ../lake-update.log
+          lake exe cache get 2>&1 | tee ../lake-cache.log
+          s=$(date +%s); lake build OAI.NumberTheory.Beal.GCD OAI.NumberTheory.Beal.FermatLastTheorem 2>&1 | tee ../beal-build.log; st=${PIPESTATUS[0]}; e=$(date +%s)
+          echo "BEAL_BUILD_SECONDS=$((e-s))" | tee ../beal-build-time.txt
+          echo "BEAL_BUILD_EXIT=$st" | tee -a ../beal-build-time.txt
+          exit $st
+
+      - name: Comparator check (BealConjecture.beal_conjecture, standard axioms only)
+        working-directory: ${{ runner.temp }}/upstream/lean
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          # Install comparator toolchain per upstream README (releases).
+          mkdir -p $HOME/.local/bin
+          curl -sL https://github.com/leanprover/comparator/releases/latest/download/comparator-linux.tar.gz -o /tmp/comp.tgz || true
+          tar xzf /tmp/comp.tgz -C $HOME/.local/bin 2>/dev/null || echo 'comparator download failed - will rely on lake env comparator if available' | tee ../beal-comparator.log
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v comparator || echo 'comparator not on PATH' | tee -a ../beal-comparator.log
+          lake env comparator ComparatorChallenges/Beal.json 2>&1 | tee ../beal-comparator.log; st=${PIPESTATUS[0]}
+          echo "COMPARATOR_EXIT=$st" | tee -a ../beal-comparator.log
+          # Axiom audit: comparator reports axioms; also grep build log for sorryAx
+          grep -E 'sorryAx|error:' ../beal-build.log ../beal-comparator.log && exit 1 || true
+          exit $st
+
+      - name: Upload evidence (logs + timings + pins) — published either way
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beal-replay-evidence
+          path: |
+            ${{ runner.temp }}/upstream-tarball.sha256
+            ${{ runner.temp }}/beal-build-time.txt
+            ${{ runner.temp }}/lake-update.log
+            ${{ runner.temp }}/lake-cache.log
+            ${{ runner.temp }}/beal-build.log
+            ${{ runner.temp }}/beal-comparator.log
+            ${{ runner.temp }}/upstream/lean/lake-manifest.json
+            ${{ runner.temp }}/upstream/lean/lean-toolchain
