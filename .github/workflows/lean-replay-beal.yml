@@ -41,32 +41,66 @@ jobs:
           sh elan-init.sh -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
+      - name: Prep evidence dir (absolute paths; run-1 path bug fix)
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cp "$RUNNER_TEMP/upstream-tarball.sha256" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/upstream/lean/lake-manifest.json" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/upstream/lean/lean-toolchain" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          ls -la "$RUNNER_TEMP/evidence"
+
       - name: Build ONLY the Beal targets (pinned deps via lake-manifest)
         working-directory: ${{ runner.temp }}/upstream/lean
         run: |
           export PATH="$HOME/.elan/bin:$PATH"
-          lean --version
-          lake update 2>&1 | tee ../lake-update.log
-          lake exe cache get 2>&1 | tee ../lake-cache.log
-          s=$(date +%s); lake build OAI.NumberTheory.Beal.GCD OAI.NumberTheory.Beal.FermatLastTheorem 2>&1 | tee ../beal-build.log; st=${PIPESTATUS[0]}; e=$(date +%s)
-          echo "BEAL_BUILD_SECONDS=$((e-s))" | tee ../beal-build-time.txt
-          echo "BEAL_BUILD_EXIT=$st" | tee -a ../beal-build-time.txt
+          EV="$RUNNER_TEMP/evidence"
+          lean --version 2>&1 | tee "$EV/toolchain-version.txt"
+          lake update 2>&1 | tee "$EV/lake-update.log"
+          lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
+          s=$(date +%s); lake build OAI.NumberTheory.Beal.GCD OAI.NumberTheory.Beal.FermatLastTheorem 2>&1 | tee "$EV/beal-build.log"; st=${PIPESTATUS[0]}; e=$(date +%s)
+          echo "BEAL_BUILD_SECONDS=$((e-s))" | tee "$EV/beal-build-time.txt"
+          echo "BEAL_BUILD_EXIT=$st" | tee -a "$EV/beal-build-time.txt"
+          cp lake-manifest.json "$EV/lake-manifest-postupdate.json" 2>/dev/null || true
+          sha256sum lake-manifest.json | tee "$EV/lake-manifest.sha256"
           exit $st
+
+      - name: Axiom audit via #print axioms (independent of Comparator)
+        working-directory: ${{ runner.temp }}/upstream/lean
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"; AJ="axiom-audit-beal-${{ github.run_id }}.lean"
+          {
+            echo 'import OAI.NumberTheory.Beal.GCD'
+            echo 'import OAI.NumberTheory.Beal.FermatLastTheorem'
+            echo '#print axioms BealConjecture.beal_conjecture'
+            echo '#print axioms OAI.NumberTheory.Beal.fermatLastTheorem'
+          } > "$AJ"
+          lake env lean "$AJ" 2>&1 | tee "$EV/axiom-report.txt"; st=${PIPESTATUS[0]}
+          echo "AXIOM_AUDIT_EXIT=$st" | tee -a "$EV/axiom-report.txt"
+          grep -E 'sorryAx' "$EV/axiom-report.txt" && echo 'SORRYAX_FOUND' | tee -a "$EV/axiom-report.txt" || echo 'no sorryAx in axiom report' | tee -a "$EV/axiom-report.txt"
+          exit 0
+
+      - name: Build Comparator toolchain from source (pinned master HEAD at install time; recorded)
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          git clone --depth 1 https://github.com/leanprover/comparator "$RUNNER_TEMP/comparator-src" 2>&1 | tee "$EV/comparator-clone.log"
+          git -C "$RUNNER_TEMP/comparator-src" rev-parse HEAD | tee "$EV/comparator-rev.txt"
+          cd "$RUNNER_TEMP/comparator-src" && lake build 2>&1 | tee "$EV/comparator-build.log"
+          mkdir -p "$HOME/.local/bin"
+          cp "$(find . -name comparator -type f -perm -u+x | head -1)" "$HOME/.local/bin/comparator" 2>/dev/null || echo 'comparator binary locate FAILED' | tee -a "$EV/comparator-build.log"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ls -la "$HOME/.local/bin/" | tee "$EV/comparator-bin-ls.txt"
 
       - name: Comparator check (BealConjecture.beal_conjecture, standard axioms only)
         working-directory: ${{ runner.temp }}/upstream/lean
         run: |
-          export PATH="$HOME/.elan/bin:$PATH"
-          # Install comparator toolchain per upstream README (releases).
-          mkdir -p $HOME/.local/bin
-          curl -sL https://github.com/leanprover/comparator/releases/latest/download/comparator-linux.tar.gz -o /tmp/comp.tgz || true
-          tar xzf /tmp/comp.tgz -C $HOME/.local/bin 2>/dev/null || echo 'comparator download failed - will rely on lake env comparator if available' | tee ../beal-comparator.log
-          export PATH="$HOME/.local/bin:$PATH"
-          command -v comparator || echo 'comparator not on PATH' | tee -a ../beal-comparator.log
-          lake env comparator ComparatorChallenges/Beal.json 2>&1 | tee ../beal-comparator.log; st=${PIPESTATUS[0]}
-          echo "COMPARATOR_EXIT=$st" | tee -a ../beal-comparator.log
-          # Axiom audit: comparator reports axioms; also grep build log for sorryAx
-          grep -E 'sorryAx|error:' ../beal-build.log ../beal-comparator.log && exit 1 || true
+          export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          command -v comparator | tee "$EV/comparator-which.txt" || echo 'comparator NOT on PATH' | tee -a "$EV/comparator-which.txt"
+          lake env comparator ComparatorChallenges/Beal.json 2>&1 | tee "$EV/beal-comparator.log"; st=${PIPESTATUS[0]}
+          echo "COMPARATOR_EXIT=$st" | tee -a "$EV/beal-comparator.log"
+          grep -E 'sorryAx|error:' "$EV/beal-build.log" "$EV/beal-comparator.log" && exit 1 || true
           exit $st
 
       - name: Upload evidence (logs + timings + pins) — published either way
@@ -74,12 +108,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: beal-replay-evidence
-          path: |
-            ${{ runner.temp }}/upstream-tarball.sha256
-            ${{ runner.temp }}/beal-build-time.txt
-            ${{ runner.temp }}/lake-update.log
-            ${{ runner.temp }}/lake-cache.log
-            ${{ runner.temp }}/beal-build.log
-            ${{ runner.temp }}/beal-comparator.log
-            ${{ runner.temp }}/upstream/lean/lake-manifest.json
-            ${{ runner.temp }}/upstream/lean/lean-toolchain
+          path: ${{ runner.temp }}/evidence
