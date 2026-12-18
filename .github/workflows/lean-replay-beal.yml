@@ -94,18 +94,26 @@ jobs:
 
       - name: Build landrun + lean4export from source (Comparator deps; run-2 missing-landrun fix)
         run: |
+          set -o pipefail
           export PATH="$HOME/.elan/bin:$PATH"
           EV="$RUNNER_TEMP/evidence"
           git clone --depth 1 https://github.com/Zouuup/landrun "$RUNNER_TEMP/landrun-src" 2>&1 | tee "$EV/landrun-clone.log"
           git -C "$RUNNER_TEMP/landrun-src" rev-parse HEAD | tee "$EV/landrun-rev.txt"
-          cd "$RUNNER_TEMP/landrun-src" && make 2>&1 | tee "$EV/landrun-build.log" || cargo build --release 2>&1 | tee -a "$EV/landrun-build.log"
-          LR=$(find . -name landrun -type f \( -perm -u+x -o -name landrun \) | head -1); echo "landrun bin: $LR" | tee -a "$EV/landrun-build.log"
-          cp "$LR" "$HOME/.local/bin/landrun" 2>/dev/null || find . -name landrun -type f -exec cp {} "$HOME/.local/bin/landrun" \; 2>/dev/null || echo 'landrun locate FAILED' | tee -a "$EV/landrun-build.log"
+          # P2-6 correction (2026-12-18): pipefail so `make | tee` failure
+          # actually reaches the cargo fallback. Pre-correction runs 2/3
+          # masked the make failure (tee exits 0), skipped cargo, produced
+          # no binary, and Comparator then died exit 255 on a missing
+          # landrun. Fallback failure is now fatal, not silent.
+          cd "$RUNNER_TEMP/landrun-src" && { make 2>&1 | tee "$EV/landrun-build.log" || cargo build --release 2>&1 | tee -a "$EV/landrun-build.log"; }
+          LR=$(find "$RUNNER_TEMP/landrun-src" target ~/.cargo/bin . -maxdepth 4 -name landrun -type f \( -perm -u+x -o -name landrun \) 2>/dev/null | head -1); echo "landrun bin: $LR" | tee -a "$EV/landrun-build.log"
+          if [ -z "$LR" ]; then echo "LANDRUN BUILD FAILED: no binary after make+cargo" | tee -a "$EV/landrun-build.log"; exit 1; fi
+          cp "$LR" "$HOME/.local/bin/landrun" && chmod +x "$HOME/.local/bin/landrun"
           git clone --depth 1 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
           git -C "$RUNNER_TEMP/lean4export-src" rev-parse HEAD | tee "$EV/lean4export-rev.txt"
           cd "$RUNNER_TEMP/lean4export-src" && lake build 2>&1 | tee "$EV/lean4export-build.log"
           LE=$(find .lake/build/bin -name lean4export -type f 2>/dev/null | head -1); echo "lean4export bin: $LE" | tee -a "$EV/lean4export-build.log"
-          cp "$LE" "$HOME/.local/bin/lean4export" 2>/dev/null || echo 'lean4export locate FAILED' | tee -a "$EV/lean4export-build.log"
+          if [ -z "$LE" ]; then echo "LEAN4EXPORT BUILD FAILED: no binary" | tee -a "$EV/lean4export-build.log"; exit 1; fi
+          cp "$LE" "$HOME/.local/bin/lean4export" && chmod +x "$HOME/.local/bin/lean4export"
           export PATH="$HOME/.local/bin:$PATH"
           which landrun lean4export comparator | tee "$EV/toolchain-paths.txt" || true
           landrun --help 2>&1 | head -n 5 | tee -a "$EV/toolchain-paths.txt" || true
