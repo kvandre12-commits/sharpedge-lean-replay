@@ -99,14 +99,21 @@ jobs:
           EV="$RUNNER_TEMP/evidence"
           git clone --depth 1 https://github.com/Zouuup/landrun "$RUNNER_TEMP/landrun-src" 2>&1 | tee "$EV/landrun-clone.log"
           git -C "$RUNNER_TEMP/landrun-src" rev-parse HEAD | tee "$EV/landrun-rev.txt"
-          # P2-6 correction (2026-12-18): pipefail so `make | tee` failure
-          # actually reaches the cargo fallback. Pre-correction runs 2/3
-          # masked the make failure (tee exits 0), skipped cargo, produced
-          # no binary, and Comparator then died exit 255 on a missing
-          # landrun. Fallback failure is now fatal, not silent.
-          cd "$RUNNER_TEMP/landrun-src" && { make 2>&1 | tee "$EV/landrun-build.log" || cargo build --release 2>&1 | tee -a "$EV/landrun-build.log"; }
-          LR=$(find "$RUNNER_TEMP/landrun-src" target ~/.cargo/bin . -maxdepth 4 -name landrun -type f \( -perm -u+x -o -name landrun \) 2>/dev/null | head -1); echo "landrun bin: $LR" | tee -a "$EV/landrun-build.log"
-          if [ -z "$LR" ]; then echo "LANDRUN BUILD FAILED: no binary after make+cargo" | tee -a "$EV/landrun-build.log"; exit 1; fi
+          # Go-leg correction (2026-12-18, post run-4): Zouuup/landrun is a
+          # GO project (go.mod go1.26, cmd/landrun; README build:
+          # CGO_ENABLED=0 go build -trimpath -o landrun ./cmd/landrun).
+          # Runs 2-4 invoked make/cargo fallbacks that never existed for
+          # it; pipefail (P2-6) correctly surfaced that as a loud failure.
+          # Recipe now: pinned Go 1.26.x -> go build -> verify binary runs.
+          GO_VERSION="1.26.0"
+          curl -sL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o "$RUNNER_TEMP/go.tgz" 2>&1 | tee -a "$EV/landrun-build.log"
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/go.tgz" 2>&1 | tee -a "$EV/landrun-build.log"
+          export PATH="$RUNNER_TEMP/go/bin:$PATH"
+          go version 2>&1 | tee -a "$EV/landrun-build.log"
+          cd "$RUNNER_TEMP/landrun-src" && CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/landrun-bin" ./cmd/landrun 2>&1 | tee -a "$EV/landrun-build.log"
+          LR="$RUNNER_TEMP/landrun-bin"; echo "landrun bin: $LR" | tee -a "$EV/landrun-build.log"
+          if [ ! -x "$LR" ]; then echo "LANDRUN BUILD FAILED: no executable after go build" | tee -a "$EV/landrun-build.log"; exit 1; fi
+          "$LR" --help 2>&1 | head -n 5 | tee -a "$EV/landrun-build.log"
           cp "$LR" "$HOME/.local/bin/landrun" && chmod +x "$HOME/.local/bin/landrun"
           git clone --depth 1 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
           git -C "$RUNNER_TEMP/lean4export-src" rev-parse HEAD | tee "$EV/lean4export-rev.txt"
