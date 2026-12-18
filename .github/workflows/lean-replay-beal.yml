@@ -84,7 +84,7 @@ jobs:
         run: |
           export PATH="$HOME/.elan/bin:$PATH"
           EV="$RUNNER_TEMP/evidence"
-          git clone --depth 1 https://github.com/leanprover/comparator "$RUNNER_TEMP/comparator-src" 2>&1 | tee "$EV/comparator-clone.log"
+          git clone --depth 1 --branch v4.34.0 https://github.com/leanprover/comparator "$RUNNER_TEMP/comparator-src" 2>&1 | tee "$EV/comparator-clone.log"
           git -C "$RUNNER_TEMP/comparator-src" rev-parse HEAD | tee "$EV/comparator-rev.txt"
           cd "$RUNNER_TEMP/comparator-src" && lake build 2>&1 | tee "$EV/comparator-build.log"
           mkdir -p "$HOME/.local/bin"
@@ -97,7 +97,7 @@ jobs:
           set -o pipefail
           export PATH="$HOME/.elan/bin:$PATH"
           EV="$RUNNER_TEMP/evidence"
-          git clone --depth 1 https://github.com/Zouuup/landrun "$RUNNER_TEMP/landrun-src" 2>&1 | tee "$EV/landrun-clone.log"
+          git clone https://github.com/Zouuup/landrun "$RUNNER_TEMP/landrun-src" && git -C "$RUNNER_TEMP/landrun-src" checkout 573aa723afb16bb1da2dbe24fc00df46cd0ad13b 2>&1 | tee "$EV/landrun-clone.log"
           git -C "$RUNNER_TEMP/landrun-src" rev-parse HEAD | tee "$EV/landrun-rev.txt"
           # Go-leg correction (2026-12-18, post run-4): Zouuup/landrun is a
           # GO project (go.mod go1.26, cmd/landrun; README build:
@@ -115,7 +115,7 @@ jobs:
           if [ ! -x "$LR" ]; then echo "LANDRUN BUILD FAILED: no executable after go build" | tee -a "$EV/landrun-build.log"; exit 1; fi
           "$LR" --help 2>&1 | head -n 5 | tee -a "$EV/landrun-build.log"
           cp "$LR" "$HOME/.local/bin/landrun" && chmod +x "$HOME/.local/bin/landrun"
-          git clone --depth 1 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
+          git clone --depth 1 --branch v4.34.0 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
           git -C "$RUNNER_TEMP/lean4export-src" rev-parse HEAD | tee "$EV/lean4export-rev.txt"
           cd "$RUNNER_TEMP/lean4export-src" && lake build 2>&1 | tee "$EV/lean4export-build.log"
           LE=$(find .lake/build/bin -name lean4export -type f 2>/dev/null | head -1); echo "lean4export bin: $LE" | tee -a "$EV/lean4export-build.log"
