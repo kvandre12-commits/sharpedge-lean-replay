@@ -117,6 +117,18 @@ jobs:
           cp "$LR" "$HOME/.local/bin/landrun" && chmod +x "$HOME/.local/bin/landrun"
           git clone --depth 1 --branch v4.34.0 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
           git -C "$RUNNER_TEMP/lean4export-src" rev-parse HEAD | tee "$EV/lean4export-rev.txt"
+          # Run-7 correction (2026-12-20, post runs 5-6): lean4export is the
+          # olean READER (its Main.lean calls importModules). The v4.34.0 tag
+          # builds with Lean v4.34.0, which rejects v4.34.1-written oleans
+          # ("incompatible header", runs 5-6, COMPARATOR_EXIT=1). Comparator's
+          # Main.lean is byte-identical v4.34.0 vs v4.35.0 (verified), so the
+          # tag was never the lever. Build the SAME v4.34.0 source with Lean
+          # v4.34.1 (the version that wrote the Beal oleans): exact reader/
+          # writer match, one variable changed vs run 6.
+          echo "leanprover/lean4:v4.34.1" > "$RUNNER_TEMP/lean4export-src/lean-toolchain"
+          cp "$RUNNER_TEMP/lean4export-src/lean-toolchain" "$EV/lean4export-toolchain.txt"
+          export PATH="$HOME/.elan/bin:$PATH"
+          (cd "$RUNNER_TEMP/lean4export-src" && lean --version) 2>&1 | tee -a "$EV/lean4export-build.log"
           cd "$RUNNER_TEMP/lean4export-src" && lake build 2>&1 | tee "$EV/lean4export-build.log"
           LE=$(find .lake/build/bin -name lean4export -type f 2>/dev/null | head -1); echo "lean4export bin: $LE" | tee -a "$EV/lean4export-build.log"
           if [ -z "$LE" ]; then echo "LEAN4EXPORT BUILD FAILED: no binary" | tee -a "$EV/lean4export-build.log"; exit 1; fi
@@ -124,6 +136,20 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           which landrun lean4export comparator | tee "$EV/toolchain-paths.txt" || true
           landrun --help 2>&1 | head -n 5 | tee -a "$EV/toolchain-paths.txt" || true
+
+      - name: Preflight - lean4export reads a v4.34.1 olean (fail fast, post run-6)
+        working-directory: ${{ runner.temp }}/upstream/lean
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          lean --version 2>&1 | tee "$EV/preflight-toolchain.txt"
+          lake env lean4export OAI.NumberTheory.Beal.GCD -- BealConjecture.beal_conjecture > "$RUNNER_TEMP/preflight-export.ndjson" 2> "$EV/preflight-export.log"; st=$?
+          echo "PREFLIGHT_EXPORT_EXIT=$st" | tee -a "$EV/preflight-export.log"
+          wc -c "$RUNNER_TEMP/preflight-export.ndjson" | tee -a "$EV/preflight-export.log"
+          sha256sum "$RUNNER_TEMP/preflight-export.ndjson" | tee -a "$EV/preflight-export.log"
+          grep -q "beal_conjecture" "$RUNNER_TEMP/preflight-export.ndjson" || { echo "PREFLIGHT FAIL: export missing target" | tee -a "$EV/preflight-export.log"; exit 1; }
+          echo "PREFLIGHT PASS: lean4export opened v4.34.1 oleans" | tee -a "$EV/preflight-export.log"
+          exit $st
 
       - name: Comparator check (BealConjecture.beal_conjecture, standard axioms only)
         working-directory: ${{ runner.temp }}/upstream/lean
