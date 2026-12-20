@@ -1,0 +1,176 @@
+# SharpEdge BSD independent verification — replay of openai/math pinned BSD.
+# Adapted from lean-replay-beal.yml Run 7 (correction/landrun-pipefail @2c564b2,
+# run 50582966985 GREEN) with ONLY the BSD-variable substitutions documented
+# in BSD_VERIFICATION_PROTOCOL.md. Beal workflow untouched. No statement/proof edits.
+# SharpEdge T1 Lean replay — Beal formalization (pinned). (preserved Run-7 header below)
+# Runs IN THIS MIRROR repo (kvandre12-commits/sharpedge-lean-replay), fetching
+# upstream openai/math at a pinned commit. Pins verified 2026-12-16:
+#   lean-toolchain : leanprover/lean4:v4.34.1
+#   mathlib rev    : d13f23b723b8a846827a245b89c10fc7d3f11612  (lake-manifest.json)
+# Comparator usage per upstream ComparatorChallenges/README.md:
+#   lake update && lake exe cache get && lake env comparator ComparatorChallenges/Beal.json
+# Requires comparator + landrun + lean4export on PATH (upstream README).
+# Trigger: workflow_dispatch (manual) or push to main.
+name: lean-replay-bsd
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  replay-bsd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355          # BSD subtree 11816 files (vs Beal 655); GH 360-min job cap minus margin; fail honestly, preserve logs
+    env:
+      GLIBC_TUNABLES: glibc.malloc.mmap_max=0   # upstream README mmap workaround
+      OAI_COMMIT: 25d68c071b4859f800ddbe07a3d51f37830104d2  # openai/math main HEAD 2026-12-20T01:19:35Z (PR #10 Dec-19 batch); frozen, do not float
+    steps:
+      - name: Check out SharpEdge challenge bundle (this repo)
+        uses: actions/checkout@v4
+
+      - name: Fetch pinned upstream snapshot (openai/math @ OAI_COMMIT)
+        run: |
+          mkdir -p $RUNNER_TEMP/upstream
+          cd $RUNNER_TEMP/upstream
+          curl -sL "https://github.com/openai/math/archive/${OAI_COMMIT}.tar.gz" -o src.tgz
+          echo "$(sha256sum src.tgz)" | tee ../upstream-tarball.sha256
+          tar xzf src.tgz --strip-components=1
+          test -f lean/OAI/NumberTheory/BSD/WeakBSD.lean && test -f lean/ComparatorChallenges/BSD.lean && test -f lean/ComparatorChallenges/BSD.json
+          cat lean/lean-toolchain
+
+      - name: Install Lean toolchain (pinned v4.34.1)
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Prep evidence dir (absolute paths; run-1 path bug fix)
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cp "$RUNNER_TEMP/upstream-tarball.sha256" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/upstream/lean/lake-manifest.json" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/upstream/lean/lean-toolchain" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          ls -la "$RUNNER_TEMP/evidence"
+
+      - name: Build ONLY the BSD solution target (pinned deps via lake-manifest; static sorry scan first)
+        working-directory: ${{ runner.temp }}/upstream/lean
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          lean --version 2>&1 | tee "$EV/toolchain-version.txt"
+          { uname -a; nproc; free -h; df -h .; } 2>&1 | tee "$EV/runner-resources.txt" || true
+          lake update 2>&1 | tee "$EV/lake-update.log"
+          lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
+          grep -rn --include='*.lean' -E '^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+          sha256sum lean/ComparatorChallenges/BSD.lean lean/ComparatorChallenges/BSD.json lean/OAI/NumberTheory/BSD/WeakBSD.lean lean/lean-toolchain lean/lake-manifest.json | tee "$EV/frozen-source-hashes.txt"
+          s=$(date +%s); lake build OAI.NumberTheory.BSD.WeakBSD 2>&1 | tee "$EV/bsd-build.log"; st=${PIPESTATUS[0]}; e=$(date +%s)
+          echo "BSD_BUILD_SECONDS=$((e-s))" | tee "$EV/bsd-build-time.txt"
+          echo "BSD_BUILD_EXIT=$st" | tee -a "$EV/bsd-build-time.txt"
+          { du -sh .lake 2>/dev/null; df -h .; free -h; } 2>&1 | tee -a "$EV/runner-resources.txt" || true
+          cp lake-manifest.json "$EV/lake-manifest-postupdate.json" 2>/dev/null || true
+          sha256sum lake-manifest.json | tee "$EV/lake-manifest.sha256"
+          exit $st
+
+      - name: Axiom audit via #print axioms (independent of Comparator; BSD target)
+        working-directory: ${{ runner.temp }}/upstream/lean
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"; AJ="axiom-audit-bsd-${{ github.run_id }}.lean"
+          {
+            echo 'import OAI.NumberTheory.BSD.WeakBSD'
+            echo '#print axioms WeierstrassCurve.Affine.Rat.weakBSD'
+          } > "$AJ"
+          lake env lean "$AJ" 2>&1 | tee "$EV/axiom-report.txt"; st=${PIPESTATUS[0]}
+          echo "AXIOM_AUDIT_EXIT=$st" | tee -a "$EV/axiom-report.txt"
+          grep -E 'sorryAx' "$EV/axiom-report.txt" && echo 'SORRYAX_FOUND' | tee -a "$EV/axiom-report.txt" || echo 'no sorryAx in axiom report' | tee -a "$EV/axiom-report.txt"
+          exit 0
+
+      - name: Build Comparator toolchain from source (pinned master HEAD at install time; recorded)
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          git clone --depth 1 --branch v4.34.0 https://github.com/leanprover/comparator "$RUNNER_TEMP/comparator-src" 2>&1 | tee "$EV/comparator-clone.log"
+          git -C "$RUNNER_TEMP/comparator-src" rev-parse HEAD | tee "$EV/comparator-rev.txt"
+          cd "$RUNNER_TEMP/comparator-src" && lake build 2>&1 | tee "$EV/comparator-build.log"
+          mkdir -p "$HOME/.local/bin"
+          cp "$(find . -name comparator -type f -perm -u+x | head -1)" "$HOME/.local/bin/comparator" 2>/dev/null || echo 'comparator binary locate FAILED' | tee -a "$EV/comparator-build.log"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ls -la "$HOME/.local/bin/" | tee "$EV/comparator-bin-ls.txt"
+
+      - name: Build landrun + lean4export from source (Comparator deps; run-2 missing-landrun fix)
+        run: |
+          set -o pipefail
+          export PATH="$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          git clone https://github.com/Zouuup/landrun "$RUNNER_TEMP/landrun-src" && git -C "$RUNNER_TEMP/landrun-src" checkout 573aa723afb16bb1da2dbe24fc00df46cd0ad13b 2>&1 | tee "$EV/landrun-clone.log"
+          git -C "$RUNNER_TEMP/landrun-src" rev-parse HEAD | tee "$EV/landrun-rev.txt"
+          # Go-leg correction (2026-12-18, post run-4): Zouuup/landrun is a
+          # GO project (go.mod go1.26, cmd/landrun; README build:
+          # CGO_ENABLED=0 go build -trimpath -o landrun ./cmd/landrun).
+          # Runs 2-4 invoked make/cargo fallbacks that never existed for
+          # it; pipefail (P2-6) correctly surfaced that as a loud failure.
+          # Recipe now: pinned Go 1.26.x -> go build -> verify binary runs.
+          GO_VERSION="1.26.0"
+          curl -sL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o "$RUNNER_TEMP/go.tgz" 2>&1 | tee -a "$EV/landrun-build.log"
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/go.tgz" 2>&1 | tee -a "$EV/landrun-build.log"
+          export PATH="$RUNNER_TEMP/go/bin:$PATH"
+          go version 2>&1 | tee -a "$EV/landrun-build.log"
+          cd "$RUNNER_TEMP/landrun-src" && CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/landrun-bin" ./cmd/landrun 2>&1 | tee -a "$EV/landrun-build.log"
+          LR="$RUNNER_TEMP/landrun-bin"; echo "landrun bin: $LR" | tee -a "$EV/landrun-build.log"
+          if [ ! -x "$LR" ]; then echo "LANDRUN BUILD FAILED: no executable after go build" | tee -a "$EV/landrun-build.log"; exit 1; fi
+          "$LR" --help 2>&1 | head -n 5 | tee -a "$EV/landrun-build.log"
+          cp "$LR" "$HOME/.local/bin/landrun" && chmod +x "$HOME/.local/bin/landrun"
+          git clone --depth 1 --branch v4.34.0 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
+          git -C "$RUNNER_TEMP/lean4export-src" rev-parse HEAD | tee "$EV/lean4export-rev.txt"
+          # Run-7 correction (2026-12-20, post runs 5-6): lean4export is the
+          # olean READER (its Main.lean calls importModules). The v4.34.0 tag
+          # builds with Lean v4.34.0, which rejects v4.34.1-written oleans
+          # ("incompatible header", runs 5-6, COMPARATOR_EXIT=1). Comparator's
+          # Main.lean is byte-identical v4.34.0 vs v4.35.0 (verified), so the
+          # tag was never the lever. Build the SAME v4.34.0 source with Lean
+          # v4.34.1 (the version that wrote the Beal oleans): exact reader/
+          # writer match, one variable changed vs run 6.
+          echo "leanprover/lean4:v4.34.1" > "$RUNNER_TEMP/lean4export-src/lean-toolchain"
+          cp "$RUNNER_TEMP/lean4export-src/lean-toolchain" "$EV/lean4export-toolchain.txt"
+          export PATH="$HOME/.elan/bin:$PATH"
+          (cd "$RUNNER_TEMP/lean4export-src" && lean --version) 2>&1 | tee -a "$EV/lean4export-build.log"
+          cd "$RUNNER_TEMP/lean4export-src" && lake build 2>&1 | tee "$EV/lean4export-build.log"
+          LE=$(find .lake/build/bin -name lean4export -type f 2>/dev/null | head -1); echo "lean4export bin: $LE" | tee -a "$EV/lean4export-build.log"
+          if [ -z "$LE" ]; then echo "LEAN4EXPORT BUILD FAILED: no binary" | tee -a "$EV/lean4export-build.log"; exit 1; fi
+          cp "$LE" "$HOME/.local/bin/lean4export" && chmod +x "$HOME/.local/bin/lean4export"
+          export PATH="$HOME/.local/bin:$PATH"
+          which landrun lean4export comparator | tee "$EV/toolchain-paths.txt" || true
+          landrun --help 2>&1 | head -n 5 | tee -a "$EV/toolchain-paths.txt" || true
+
+      - name: Preflight - lean4export reads a v4.34.1 olean (fail fast, post run-6)
+        working-directory: ${{ runner.temp }}/upstream/lean
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          lean --version 2>&1 | tee "$EV/preflight-toolchain.txt"
+          lake env lean4export OAI.NumberTheory.BSD.WeakBSD -- WeierstrassCurve.Affine.Rat.weakBSD > "$RUNNER_TEMP/preflight-export.ndjson" 2> "$EV/preflight-export.log"; st=$?
+          echo "PREFLIGHT_EXPORT_EXIT=$st" | tee -a "$EV/preflight-export.log"
+          wc -c "$RUNNER_TEMP/preflight-export.ndjson" | tee -a "$EV/preflight-export.log"
+          sha256sum "$RUNNER_TEMP/preflight-export.ndjson" | tee -a "$EV/preflight-export.log"
+          grep -q "weakBSD" "$RUNNER_TEMP/preflight-export.ndjson" || { echo "PREFLIGHT FAIL: export missing target" | tee -a "$EV/preflight-export.log"; exit 1; }
+          echo "PREFLIGHT PASS: lean4export opened v4.34.1 BSD oleans" | tee -a "$EV/preflight-export.log"
+          exit $st
+
+      - name: Comparator check (WeierstrassCurve.Affine.Rat.weakBSD vs BSD challenge, standard axioms only)
+        working-directory: ${{ runner.temp }}/upstream/lean
+        run: |
+          export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
+          EV="$RUNNER_TEMP/evidence"
+          command -v comparator | tee "$EV/comparator-which.txt" || echo 'comparator NOT on PATH' | tee -a "$EV/comparator-which.txt"
+          COMPARATOR_LANDRUN="$HOME/.local/bin/landrun" COMPARATOR_LEAN4EXPORT="$HOME/.local/bin/lean4export" lake env comparator ComparatorChallenges/BSD.json 2>&1 | tee "$EV/bsd-comparator.log"; st=${PIPESTATUS[0]}
+          echo "COMPARATOR_EXIT=$st" | tee -a "$EV/bsd-comparator.log"
+          grep -E 'sorryAx|error:' "$EV/bsd-build.log" "$EV/bsd-comparator.log" && exit 1 || true
+          exit $st
+
+      - name: Upload evidence (logs + timings + pins) — published either way
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsd-verification-evidence
+          path: ${{ runner.temp }}/evidence
