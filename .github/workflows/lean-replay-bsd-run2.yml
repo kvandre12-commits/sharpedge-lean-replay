@@ -1,5 +1,5 @@
-name: lean-replay-bsd-run2-draft
-true:
+name: lean-replay-bsd-run2
+"on":
   workflow_dispatch:
     inputs:
       oai_commit:
