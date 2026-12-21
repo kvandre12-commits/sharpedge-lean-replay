@@ -1,5 +1,5 @@
 name: lean-replay-bsd-run2
-"on":
+'on':
   workflow_dispatch:
     inputs:
       oai_commit:
@@ -66,8 +66,10 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh\
-        \ shard)\"\nfi\n"
+      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned manifest) + sorry scan
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -82,8 +84,7 @@ jobs:
 
         lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
 
-        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
-        || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
 
         '
     - name: Snapshot oleans BEFORE slice
@@ -114,8 +115,7 @@ jobs:
     - name: Snapshot oleans AFTER slice
       run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/shard1-after.txt
     - name: Continuation check (restored work must NOT be rebuilt)
-      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard1-before.txt --after $RUNNER_TEMP/evidence/shard1-after.txt --log $RUNNER_TEMP/evidence/shard1-build.log --report
-        $RUNNER_TEMP/evidence/shard1-continuation.json --label shard1; echo "continuation_exit=$? (nonzero fails the gate step below)"
+      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard1-before.txt --after $RUNNER_TEMP/evidence/shard1-after.txt --log $RUNNER_TEMP/evidence/shard1-build.log --report $RUNNER_TEMP/evidence/shard1-continuation.json --label shard1; echo "continuation_exit=$? (nonzero fails the gate step below)"
 
         '
     - name: Pack verified checkpoint (manifest + tar + sha256)
@@ -139,8 +139,7 @@ jobs:
       if: always()
       run: 'test -f $RUNNER_TEMP/evidence/shard1-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
 
-        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard1-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
-        if r[''verdict'']==''OK'' else 2)"
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard1-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0 if r[''verdict'']==''OK'' else 2)"
 
         '
   shard-2:
@@ -188,8 +187,10 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh\
-        \ shard)\"\nfi\n"
+      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned manifest) + sorry scan
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -204,8 +205,7 @@ jobs:
 
         lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
 
-        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
-        || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
 
         '
     - name: Snapshot oleans BEFORE slice
@@ -236,8 +236,7 @@ jobs:
     - name: Snapshot oleans AFTER slice
       run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/shard2-after.txt
     - name: Continuation check (restored work must NOT be rebuilt)
-      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard2-before.txt --after $RUNNER_TEMP/evidence/shard2-after.txt --log $RUNNER_TEMP/evidence/shard2-build.log --report
-        $RUNNER_TEMP/evidence/shard2-continuation.json --label shard2; echo "continuation_exit=$? (nonzero fails the gate step below)"
+      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard2-before.txt --after $RUNNER_TEMP/evidence/shard2-after.txt --log $RUNNER_TEMP/evidence/shard2-build.log --report $RUNNER_TEMP/evidence/shard2-continuation.json --label shard2; echo "continuation_exit=$? (nonzero fails the gate step below)"
 
         '
     - name: Pack verified checkpoint (manifest + tar + sha256)
@@ -261,8 +260,7 @@ jobs:
       if: always()
       run: 'test -f $RUNNER_TEMP/evidence/shard2-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
 
-        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard2-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
-        if r[''verdict'']==''OK'' else 2)"
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard2-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0 if r[''verdict'']==''OK'' else 2)"
 
         '
     needs: shard-1
@@ -311,8 +309,10 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh\
-        \ shard)\"\nfi\n"
+      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned manifest) + sorry scan
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -327,8 +327,7 @@ jobs:
 
         lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
 
-        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
-        || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
 
         '
     - name: Snapshot oleans BEFORE slice
@@ -359,8 +358,7 @@ jobs:
     - name: Snapshot oleans AFTER slice
       run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/shard3-after.txt
     - name: Continuation check (restored work must NOT be rebuilt)
-      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard3-before.txt --after $RUNNER_TEMP/evidence/shard3-after.txt --log $RUNNER_TEMP/evidence/shard3-build.log --report
-        $RUNNER_TEMP/evidence/shard3-continuation.json --label shard3; echo "continuation_exit=$? (nonzero fails the gate step below)"
+      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard3-before.txt --after $RUNNER_TEMP/evidence/shard3-after.txt --log $RUNNER_TEMP/evidence/shard3-build.log --report $RUNNER_TEMP/evidence/shard3-continuation.json --label shard3; echo "continuation_exit=$? (nonzero fails the gate step below)"
 
         '
     - name: Pack verified checkpoint (manifest + tar + sha256)
@@ -384,8 +382,7 @@ jobs:
       if: always()
       run: 'test -f $RUNNER_TEMP/evidence/shard3-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
 
-        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard3-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
-        if r[''verdict'']==''OK'' else 2)"
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard3-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0 if r[''verdict'']==''OK'' else 2)"
 
         '
     needs: shard-2
@@ -434,8 +431,10 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh\
-        \ shard)\"\nfi\n"
+      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned manifest) + sorry scan
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -450,8 +449,7 @@ jobs:
 
         lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
 
-        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
-        || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
 
         '
     - name: Snapshot oleans BEFORE slice
@@ -482,8 +480,7 @@ jobs:
     - name: Snapshot oleans AFTER slice
       run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/shard4-after.txt
     - name: Continuation check (restored work must NOT be rebuilt)
-      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard4-before.txt --after $RUNNER_TEMP/evidence/shard4-after.txt --log $RUNNER_TEMP/evidence/shard4-build.log --report
-        $RUNNER_TEMP/evidence/shard4-continuation.json --label shard4; echo "continuation_exit=$? (nonzero fails the gate step below)"
+      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard4-before.txt --after $RUNNER_TEMP/evidence/shard4-after.txt --log $RUNNER_TEMP/evidence/shard4-build.log --report $RUNNER_TEMP/evidence/shard4-continuation.json --label shard4; echo "continuation_exit=$? (nonzero fails the gate step below)"
 
         '
     - name: Pack verified checkpoint (manifest + tar + sha256)
@@ -507,8 +504,7 @@ jobs:
       if: always()
       run: 'test -f $RUNNER_TEMP/evidence/shard4-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
 
-        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard4-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
-        if r[''verdict'']==''OK'' else 2)"
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard4-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0 if r[''verdict'']==''OK'' else 2)"
 
         '
     needs: shard-3
@@ -557,8 +553,10 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh\
-        \ shard)\"\nfi\n"
+      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned manifest) + sorry scan
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -573,8 +571,7 @@ jobs:
 
         lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
 
-        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
-        || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
 
         '
     - name: Snapshot oleans BEFORE slice
@@ -605,8 +602,7 @@ jobs:
     - name: Snapshot oleans AFTER slice
       run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/shard5-after.txt
     - name: Continuation check (restored work must NOT be rebuilt)
-      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard5-before.txt --after $RUNNER_TEMP/evidence/shard5-after.txt --log $RUNNER_TEMP/evidence/shard5-build.log --report
-        $RUNNER_TEMP/evidence/shard5-continuation.json --label shard5; echo "continuation_exit=$? (nonzero fails the gate step below)"
+      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard5-before.txt --after $RUNNER_TEMP/evidence/shard5-after.txt --log $RUNNER_TEMP/evidence/shard5-build.log --report $RUNNER_TEMP/evidence/shard5-continuation.json --label shard5; echo "continuation_exit=$? (nonzero fails the gate step below)"
 
         '
     - name: Pack verified checkpoint (manifest + tar + sha256)
@@ -630,8 +626,7 @@ jobs:
       if: always()
       run: 'test -f $RUNNER_TEMP/evidence/shard5-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
 
-        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard5-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
-        if r[''verdict'']==''OK'' else 2)"
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard5-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0 if r[''verdict'']==''OK'' else 2)"
 
         '
     needs: shard-4
@@ -680,8 +675,10 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh\
-        \ shard)\"\nfi\n"
+      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned manifest) + sorry scan
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -696,8 +693,7 @@ jobs:
 
         lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
 
-        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
-        || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
 
         '
     - name: Snapshot oleans BEFORE slice
@@ -728,8 +724,7 @@ jobs:
     - name: Snapshot oleans AFTER slice
       run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/shard6-after.txt
     - name: Continuation check (restored work must NOT be rebuilt)
-      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard6-before.txt --after $RUNNER_TEMP/evidence/shard6-after.txt --log $RUNNER_TEMP/evidence/shard6-build.log --report
-        $RUNNER_TEMP/evidence/shard6-continuation.json --label shard6; echo "continuation_exit=$? (nonzero fails the gate step below)"
+      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard6-before.txt --after $RUNNER_TEMP/evidence/shard6-after.txt --log $RUNNER_TEMP/evidence/shard6-build.log --report $RUNNER_TEMP/evidence/shard6-continuation.json --label shard6; echo "continuation_exit=$? (nonzero fails the gate step below)"
 
         '
     - name: Pack verified checkpoint (manifest + tar + sha256)
@@ -753,8 +748,7 @@ jobs:
       if: always()
       run: 'test -f $RUNNER_TEMP/evidence/shard6-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
 
-        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard6-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
-        if r[''verdict'']==''OK'' else 2)"
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard6-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0 if r[''verdict'']==''OK'' else 2)"
 
         '
     needs: shard-5
@@ -803,8 +797,10 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh\
-        \ shard)\"\nfi\n"
+      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned manifest) + sorry scan
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -819,8 +815,7 @@ jobs:
 
         lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
 
-        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
-        || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
 
         '
     - name: Snapshot oleans BEFORE slice
@@ -851,8 +846,7 @@ jobs:
     - name: Snapshot oleans AFTER slice
       run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/shard7-after.txt
     - name: Continuation check (restored work must NOT be rebuilt)
-      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard7-before.txt --after $RUNNER_TEMP/evidence/shard7-after.txt --log $RUNNER_TEMP/evidence/shard7-build.log --report
-        $RUNNER_TEMP/evidence/shard7-continuation.json --label shard7; echo "continuation_exit=$? (nonzero fails the gate step below)"
+      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard7-before.txt --after $RUNNER_TEMP/evidence/shard7-after.txt --log $RUNNER_TEMP/evidence/shard7-build.log --report $RUNNER_TEMP/evidence/shard7-continuation.json --label shard7; echo "continuation_exit=$? (nonzero fails the gate step below)"
 
         '
     - name: Pack verified checkpoint (manifest + tar + sha256)
@@ -876,8 +870,7 @@ jobs:
       if: always()
       run: 'test -f $RUNNER_TEMP/evidence/shard7-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
 
-        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard7-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
-        if r[''verdict'']==''OK'' else 2)"
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard7-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0 if r[''verdict'']==''OK'' else 2)"
 
         '
     needs: shard-6
@@ -926,8 +919,10 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh\
-        \ shard)\"\nfi\n"
+      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned manifest) + sorry scan
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -942,8 +937,7 @@ jobs:
 
         lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
 
-        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
-        || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt" || echo "static scan done (grep exit may be nonzero if no hits)" | tee -a "$EV/static-sorry-scan.txt"
 
         '
     - name: Snapshot oleans BEFORE slice
@@ -974,8 +968,7 @@ jobs:
     - name: Snapshot oleans AFTER slice
       run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/shard8-after.txt
     - name: Continuation check (restored work must NOT be rebuilt)
-      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard8-before.txt --after $RUNNER_TEMP/evidence/shard8-after.txt --log $RUNNER_TEMP/evidence/shard8-build.log --report
-        $RUNNER_TEMP/evidence/shard8-continuation.json --label shard8; echo "continuation_exit=$? (nonzero fails the gate step below)"
+      run: 'python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/shard8-before.txt --after $RUNNER_TEMP/evidence/shard8-after.txt --log $RUNNER_TEMP/evidence/shard8-build.log --report $RUNNER_TEMP/evidence/shard8-continuation.json --label shard8; echo "continuation_exit=$? (nonzero fails the gate step below)"
 
         '
     - name: Pack verified checkpoint (manifest + tar + sha256)
@@ -999,8 +992,7 @@ jobs:
       if: always()
       run: 'test -f $RUNNER_TEMP/evidence/shard8-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
 
-        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard8-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
-        if r[''verdict'']==''OK'' else 2)"
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/shard8-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0 if r[''verdict'']==''OK'' else 2)"
 
         '
     needs: shard-7
@@ -1038,6 +1030,9 @@ jobs:
         path: ${{ runner.temp }}/ckpt
     - name: Verify checkpoint integrity BEFORE any use (sha256 + manifest)
       run: bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt $RUNNER_TEMP/upstream/lean
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
     - name: lake update + cache get (pinned) + restored-state record
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.elan/bin:$PATH"
@@ -1053,10 +1048,7 @@ jobs:
         '
     - name: Axiom audit via
       working-directory: ${{ runner.temp }}/upstream/lean
-      run: "export PATH=\"$HOME/.elan/bin:$PATH\"\nEV=\"$RUNNER_TEMP/evidence\"; AJ=\"axiom-audit-bsd-${{ github.run_id }}.lean\"\n{\n  echo 'import OAI.NumberTheory.BSD.WeakBSD'\n  echo '#print axioms\
-        \ WeierstrassCurve.Affine.Rat.weakBSD'\n} > \"$AJ\"\nlake env lean \"$AJ\" 2>&1 | tee \"$EV/axiom-report.txt\"; st=${PIPESTATUS[0]}\necho \"AXIOM_AUDIT_EXIT=$st\" | tee -a \"$EV/axiom-report.txt\"\
-        \ngrep -E 'sorryAx' \"$EV/axiom-report.txt\" && echo 'SORRYAX_FOUND' | tee -a \"$EV/axiom-report.txt\" || echo 'no sorryAx in axiom report' | tee -a \"$EV/axiom-report.txt\"\ngrep -q \"depends on\
-        \ axioms: \\[propext, Classical.choice, Quot.sound\\]\" \"$EV/axiom-report.txt\" || { echo \"AXIOM GATE FAIL: unexpected axiom set\" | tee -a \"$EV/axiom-report.txt\"; exit 1; }\nexit 0\n"
+      run: "export PATH=\"$HOME/.elan/bin:$PATH\"\nEV=\"$RUNNER_TEMP/evidence\"; AJ=\"axiom-audit-bsd-${{ github.run_id }}.lean\"\n{\n  echo 'import OAI.NumberTheory.BSD.WeakBSD'\n  echo '#print axioms WeierstrassCurve.Affine.Rat.weakBSD'\n} > \"$AJ\"\nlake env lean \"$AJ\" 2>&1 | tee \"$EV/axiom-report.txt\"; st=${PIPESTATUS[0]}\necho \"AXIOM_AUDIT_EXIT=$st\" | tee -a \"$EV/axiom-report.txt\"\ngrep -E 'sorryAx' \"$EV/axiom-report.txt\" && echo 'SORRYAX_FOUND' | tee -a \"$EV/axiom-report.txt\" || echo 'no sorryAx in axiom report' | tee -a \"$EV/axiom-report.txt\"\ngrep -q \"depends on axioms: \\[propext, Classical.choice, Quot.sound\\]\" \"$EV/axiom-report.txt\" || { echo \"AXIOM GATE FAIL: unexpected axiom set\" | tee -a \"$EV/axiom-report.txt\"; exit 1; }\nexit 0\n"
     - name: Upload S2 evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
@@ -1175,7 +1167,9 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: bsd-toolchain-${{ env.SRC_KEY }}
-        path: ${{ runner.temp }}/bsd-toolchain.tar.gz:${{ runner.temp }}/evidence
+        path: '${{ runner.temp }}/bsd-toolchain.tar.gz
+
+          ${{ runner.temp }}/evidence'
         retention-days: 14
   export-and-verify:
     name: S4 Export and kernel verification
