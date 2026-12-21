@@ -65,25 +65,32 @@ case "$cmd" in
     mkdir -p "$stage"
     find "$build" -type f -printf '%P\t%s\n' | sort > "$stage/manifest.txt"
     echo "pack: manifest $(wc -l < "$stage/manifest.txt") files"
-    tar --sort=name --numeric-owner --owner=0 --group=0 -cf "$stage/build.tar" -C "$lean" .lake/build || die "pack: tar failed"
-    (cd "$stage" && sha256sum build.tar > build.tar.sha256)
-    echo "pack: build.tar $(du -h "$stage/build.tar" | cut -f1) sha256:"
+    free_g=$(df -BG "$lean" | awk 'NR==2{print $4}' | tr -d G)
+  echo "pack: free disk ${free_g}G (guard requires >=45G)" | tee -a "$stage/pack-disk.txt" || true
+  [ "${free_g:-0}" -ge 45 ] || die "pack: insufficient free disk (${free_g}G < 45G) — fail closed, checkpoint NOT packed"
+  tar --sort=name --numeric-owner --owner=0 --group=0 -cf - -C "$lean" .lake/build | gzip -1 > "$stage/build.tar.gz" || die "pack: stream tar|gzip failed"
+    (cd "$stage" && sha256sum build.tar.gz > build.tar.sha256)
+    echo "pack: build.tar.gz $(du -h "$stage/build.tar.gz" | cut -f1) sha256:"
     cat "$stage/build.tar.sha256"
     ;;
   verify-tar)
     dir="${2:?}"
-    [ -f "$dir/build.tar" ] || die "verify-tar: $dir/build.tar missing"
+    { [ -f "$dir/build.tar" ] || [ -f "$dir/build.tar.gz" ]; } || die "verify-tar: no tar/tar.gz in $dir"
     [ -f "$dir/build.tar.sha256" ] || die "verify-tar: $dir/build.tar.sha256 missing"
     (cd "$dir" && sha256sum -c build.tar.sha256) || die "verify-tar: sha256 MISMATCH in $dir"
     echo "verify-tar OK: $dir/build.tar"
     ;;
   restore)
     dir="${2:?}"; lean="${3:?}"
-    [ -f "$dir/build.tar" ] || die "restore: $dir/build.tar missing"
+    { [ -f "$dir/build.tar" ] || [ -f "$dir/build.tar.gz" ]; } || die "restore: no tar/tar.gz in $dir"
     (cd "$dir" && sha256sum -c build.tar.sha256) || die "restore: sha256 mismatch BEFORE extract"
     echo "restore: tarball sha256 verified"
     mkdir -p "$lean"
-    tar -xf "$dir/build.tar" -C "$lean" || die "restore: tar extract failed"
+    if [ -f "$dir/build.tar.gz" ]; then
+      tar -xzf "$dir/build.tar.gz" -C "$lean" || die "restore: tar.gz extract failed"
+    else
+      tar -xf "$dir/build.tar" -C "$lean" || die "restore: tar extract failed"
+    fi
     [ -f "$dir/manifest.txt" ] || die "restore: manifest.txt missing in checkpoint"
     tmp="$(mktemp)"
     find "$lean/.lake/build" -type f -printf '%P\t%s\n' | sort > "$tmp"
