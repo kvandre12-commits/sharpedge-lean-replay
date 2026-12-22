@@ -25,6 +25,7 @@
 set -u
 
 die() { echo "BSD_CKPT_ERROR: $*" >&2; exit 2; }
+die_manifest_only() { echo "BSD_CKPT_ERROR: $*" >&2; exit 3; }
 
 cmd="${1:-}"
 [ -n "$cmd" ] || die "usage: bsd_ckpt.sh <snapshot|manifest|verify-list|pack|verify-tar|restore> ..."
@@ -65,26 +66,55 @@ case "$cmd" in
     mkdir -p "$stage"
     find "$build" -type f -printf '%P\t%s\n' | sort > "$stage/manifest.txt"
     echo "pack: manifest $(wc -l < "$stage/manifest.txt") files"
-    free_g=$(df -BG "$lean" | awk 'NR==2{print $4}' | tr -d G)
-  echo "pack: free disk ${free_g}G (guard requires >=45G)" | tee -a "$stage/pack-disk.txt" || true
-  [ "${free_g:-0}" -ge 45 ] || die "pack: insufficient free disk (${free_g}G < 45G) — fail closed, checkpoint NOT packed"
-  tar --sort=name --numeric-owner --owner=0 --group=0 -cf - -C "$lean" .lake/build | gzip -1 > "$stage/build.tar.gz" || die "pack: stream tar|gzip failed"
+    # Calculated disk requirement (replaces the arbitrary >=45G threshold
+    # that killed run 50808609580 shard 2 at 43G free with a healthy build).
+    #   need = ceil(1.2 * uncompressed_build_bytes) + SAFETY_MARGIN
+    # 1.2x bounds gzip -1 expansion on olean trees (measured ~0.9x); the
+    # margin (5G) absorbs tar overhead + partial-write slack. Floor:
+    # BSD_CKPT_MIN_FREE_G (default 10G). Fail closed BEFORE writing.
+    build_bytes=$(du -sb "$build" | cut -f1)
+    est_bytes=$(( build_bytes * 12 / 10 ))
+    need_g=$(( (est_bytes + 5368709120) / 1073741824 ))
+    min_g="${BSD_CKPT_MIN_FREE_G:-10}"
+    [ "$need_g" -lt "$min_g" ] && need_g="$min_g"
+    # df -BG is GNU-coreutils only; use portable -k and convert.
+    free_g=$(df -k "$lean" 2>/dev/null | awk 'NR==2{print $4}')
+    free_g=$(( ${free_g:-0} / 1048576 ))
+    echo "pack: build_bytes=$build_bytes need=${need_g}G free=${free_g}G (floor ${min_g}G)" | tee -a "$stage/pack-disk.txt" || true
+    [ "${free_g:-0}" -ge "$need_g" ] || die "pack: insufficient free disk (${free_g}G < ${need_g}G incl. 5G headroom) -- fail closed, checkpoint NOT packed"
+    tar --sort=name --numeric-owner --owner=0 --group=0 -cf - -C "$lean" .lake/build | gzip -1 > "$stage/build.tar.gz" || die "pack: stream tar|gzip failed"
     (cd "$stage" && sha256sum build.tar.gz > build.tar.sha256)
+    (cd "$stage" && sha256sum manifest.txt > manifest.sha256)
     echo "pack: build.tar.gz $(du -h "$stage/build.tar.gz" | cut -f1) sha256:"
-    cat "$stage/build.tar.sha256"
+    cat "$stage/build.tar.sha256" "$stage/manifest.sha256"
     ;;
   verify-tar)
     dir="${2:?}"
     { [ -f "$dir/build.tar" ] || [ -f "$dir/build.tar.gz" ]; } || die "verify-tar: no tar/tar.gz in $dir"
     [ -f "$dir/build.tar.sha256" ] || die "verify-tar: $dir/build.tar.sha256 missing"
     (cd "$dir" && sha256sum -c build.tar.sha256) || die "verify-tar: sha256 MISMATCH in $dir"
-    echo "verify-tar OK: $dir/build.tar"
+    if [ -f "$dir/manifest.sha256" ]; then
+      (cd "$dir" && sha256sum -c manifest.sha256) || die "verify-tar: manifest sha256 MISMATCH in $dir"
+    fi
+    echo "verify-tar OK: $dir (tarball + manifest sha verified)"
     ;;
   restore)
+    strict="no"
     dir="${2:?}"; lean="${3:?}"
-    { [ -f "$dir/build.tar" ] || [ -f "$dir/build.tar.gz" ]; } || die "restore: no tar/tar.gz in $dir"
+    if [ "$dir" = "--strict" ]; then strict="yes"; dir="${3:?}"; lean="${4:?}"; fi
+    if [ ! -f "$dir/build.tar" ] && [ ! -f "$dir/build.tar.gz" ]; then
+      [ "$strict" = "yes" ] && die "restore --strict: no tar/tar.gz in $dir (strict rehearsal requires a real checkpoint)"
+      if [ -f "$dir/manifest.txt" ]; then
+        die_manifest_only "restore: manifest-only artifact in $dir (manifest.txt present, NO tarball) -- refusing silent fresh start; a previous pack failed"
+      fi
+      die "restore: no tar/tar.gz in $dir"
+    fi
     (cd "$dir" && sha256sum -c build.tar.sha256) || die "restore: sha256 mismatch BEFORE extract"
     echo "restore: tarball sha256 verified"
+    if [ -f "$dir/manifest.sha256" ]; then
+      (cd "$dir" && sha256sum -c manifest.sha256) || die "restore: manifest sha256 mismatch BEFORE extract"
+      echo "restore: manifest sha256 verified"
+    fi
     mkdir -p "$lean"
     if [ -f "$dir/build.tar.gz" ]; then
       tar -xzf "$dir/build.tar.gz" -C "$lean" || die "restore: tar.gz extract failed"

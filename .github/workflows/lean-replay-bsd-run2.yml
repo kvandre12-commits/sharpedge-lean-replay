@@ -66,7 +66,15 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+      run: |
+        if [ -f "$RUNNER_TEMP/ckpt-restore/build.tar.gz" ] || [ -f "$RUNNER_TEMP/ckpt-restore/build.tar" ]; then
+          bash .github/run2/bsd_ckpt.sh restore "$RUNNER_TEMP/ckpt-restore" "$RUNNER_TEMP/upstream/lean"
+        elif [ -f "$RUNNER_TEMP/ckpt-restore/manifest.txt" ]; then
+          echo "RESTORE FAIL: manifest-only checkpoint artifact (manifest present, no tarball) -- a previous pack failed upstream; refusing silent fresh start" >&2
+          exit 3
+        else
+          echo "no checkpoint present (fresh shard)"
+        fi
     - name: Free restore copies before pack (disk guard)
       if: always()
       run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
@@ -121,13 +129,15 @@ jobs:
     - name: Pack verified checkpoint (manifest + tar + sha256)
       if: always()
       run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt
-    - name: Upload checkpoint as LATEST (always; verified downstream)
-      if: always()
+    - name: Upload checkpoint as LATEST (only if pack succeeded)
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
         retention-days: 14
+        if-no-files-found: error
+        overwrite: true
     - name: Upload shard evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
@@ -187,7 +197,15 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+      run: |
+        if [ -f "$RUNNER_TEMP/ckpt-restore/build.tar.gz" ] || [ -f "$RUNNER_TEMP/ckpt-restore/build.tar" ]; then
+          bash .github/run2/bsd_ckpt.sh restore "$RUNNER_TEMP/ckpt-restore" "$RUNNER_TEMP/upstream/lean"
+        elif [ -f "$RUNNER_TEMP/ckpt-restore/manifest.txt" ]; then
+          echo "RESTORE FAIL: manifest-only checkpoint artifact (manifest present, no tarball) -- a previous pack failed upstream; refusing silent fresh start" >&2
+          exit 3
+        else
+          echo "no checkpoint present (fresh shard)"
+        fi
     - name: Free restore copies before pack (disk guard)
       if: always()
       run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
@@ -242,13 +260,15 @@ jobs:
     - name: Pack verified checkpoint (manifest + tar + sha256)
       if: always()
       run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt
-    - name: Upload checkpoint as LATEST (always; verified downstream)
-      if: always()
+    - name: Upload checkpoint as LATEST (only if pack succeeded)
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
         retention-days: 14
+        if-no-files-found: error
+        overwrite: true
     - name: Upload shard evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
@@ -309,7 +329,15 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+      run: |
+        if [ -f "$RUNNER_TEMP/ckpt-restore/build.tar.gz" ] || [ -f "$RUNNER_TEMP/ckpt-restore/build.tar" ]; then
+          bash .github/run2/bsd_ckpt.sh restore "$RUNNER_TEMP/ckpt-restore" "$RUNNER_TEMP/upstream/lean"
+        elif [ -f "$RUNNER_TEMP/ckpt-restore/manifest.txt" ]; then
+          echo "RESTORE FAIL: manifest-only checkpoint artifact (manifest present, no tarball) -- a previous pack failed upstream; refusing silent fresh start" >&2
+          exit 3
+        else
+          echo "no checkpoint present (fresh shard)"
+        fi
     - name: Free restore copies before pack (disk guard)
       if: always()
       run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
@@ -364,13 +392,15 @@ jobs:
     - name: Pack verified checkpoint (manifest + tar + sha256)
       if: always()
       run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt
-    - name: Upload checkpoint as LATEST (always; verified downstream)
-      if: always()
+    - name: Upload checkpoint as LATEST (only if pack succeeded)
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
         retention-days: 14
+        if-no-files-found: error
+        overwrite: true
     - name: Upload shard evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
@@ -431,7 +461,15 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+      run: |
+        if [ -f "$RUNNER_TEMP/ckpt-restore/build.tar.gz" ] || [ -f "$RUNNER_TEMP/ckpt-restore/build.tar" ]; then
+          bash .github/run2/bsd_ckpt.sh restore "$RUNNER_TEMP/ckpt-restore" "$RUNNER_TEMP/upstream/lean"
+        elif [ -f "$RUNNER_TEMP/ckpt-restore/manifest.txt" ]; then
+          echo "RESTORE FAIL: manifest-only checkpoint artifact (manifest present, no tarball) -- a previous pack failed upstream; refusing silent fresh start" >&2
+          exit 3
+        else
+          echo "no checkpoint present (fresh shard)"
+        fi
     - name: Free restore copies before pack (disk guard)
       if: always()
       run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
@@ -486,13 +524,15 @@ jobs:
     - name: Pack verified checkpoint (manifest + tar + sha256)
       if: always()
       run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt
-    - name: Upload checkpoint as LATEST (always; verified downstream)
-      if: always()
+    - name: Upload checkpoint as LATEST (only if pack succeeded)
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
         retention-days: 14
+        if-no-files-found: error
+        overwrite: true
     - name: Upload shard evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
@@ -553,7 +593,15 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+      run: |
+        if [ -f "$RUNNER_TEMP/ckpt-restore/build.tar.gz" ] || [ -f "$RUNNER_TEMP/ckpt-restore/build.tar" ]; then
+          bash .github/run2/bsd_ckpt.sh restore "$RUNNER_TEMP/ckpt-restore" "$RUNNER_TEMP/upstream/lean"
+        elif [ -f "$RUNNER_TEMP/ckpt-restore/manifest.txt" ]; then
+          echo "RESTORE FAIL: manifest-only checkpoint artifact (manifest present, no tarball) -- a previous pack failed upstream; refusing silent fresh start" >&2
+          exit 3
+        else
+          echo "no checkpoint present (fresh shard)"
+        fi
     - name: Free restore copies before pack (disk guard)
       if: always()
       run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
@@ -608,13 +656,15 @@ jobs:
     - name: Pack verified checkpoint (manifest + tar + sha256)
       if: always()
       run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt
-    - name: Upload checkpoint as LATEST (always; verified downstream)
-      if: always()
+    - name: Upload checkpoint as LATEST (only if pack succeeded)
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
         retention-days: 14
+        if-no-files-found: error
+        overwrite: true
     - name: Upload shard evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
@@ -675,7 +725,15 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+      run: |
+        if [ -f "$RUNNER_TEMP/ckpt-restore/build.tar.gz" ] || [ -f "$RUNNER_TEMP/ckpt-restore/build.tar" ]; then
+          bash .github/run2/bsd_ckpt.sh restore "$RUNNER_TEMP/ckpt-restore" "$RUNNER_TEMP/upstream/lean"
+        elif [ -f "$RUNNER_TEMP/ckpt-restore/manifest.txt" ]; then
+          echo "RESTORE FAIL: manifest-only checkpoint artifact (manifest present, no tarball) -- a previous pack failed upstream; refusing silent fresh start" >&2
+          exit 3
+        else
+          echo "no checkpoint present (fresh shard)"
+        fi
     - name: Free restore copies before pack (disk guard)
       if: always()
       run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
@@ -730,13 +788,15 @@ jobs:
     - name: Pack verified checkpoint (manifest + tar + sha256)
       if: always()
       run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt
-    - name: Upload checkpoint as LATEST (always; verified downstream)
-      if: always()
+    - name: Upload checkpoint as LATEST (only if pack succeeded)
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
         retention-days: 14
+        if-no-files-found: error
+        overwrite: true
     - name: Upload shard evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
@@ -797,7 +857,15 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+      run: |
+        if [ -f "$RUNNER_TEMP/ckpt-restore/build.tar.gz" ] || [ -f "$RUNNER_TEMP/ckpt-restore/build.tar" ]; then
+          bash .github/run2/bsd_ckpt.sh restore "$RUNNER_TEMP/ckpt-restore" "$RUNNER_TEMP/upstream/lean"
+        elif [ -f "$RUNNER_TEMP/ckpt-restore/manifest.txt" ]; then
+          echo "RESTORE FAIL: manifest-only checkpoint artifact (manifest present, no tarball) -- a previous pack failed upstream; refusing silent fresh start" >&2
+          exit 3
+        else
+          echo "no checkpoint present (fresh shard)"
+        fi
     - name: Free restore copies before pack (disk guard)
       if: always()
       run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
@@ -852,13 +920,15 @@ jobs:
     - name: Pack verified checkpoint (manifest + tar + sha256)
       if: always()
       run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt
-    - name: Upload checkpoint as LATEST (always; verified downstream)
-      if: always()
+    - name: Upload checkpoint as LATEST (only if pack succeeded)
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
         retention-days: 14
+        if-no-files-found: error
+        overwrite: true
     - name: Upload shard evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
@@ -919,7 +989,15 @@ jobs:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt-restore
     - name: Verify checkpoint integrity BEFORE use, then restore oleans+traces
-      run: "if [ -f $RUNNER_TEMP/ckpt-restore/build.tar ]; then\n  bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt-restore $RUNNER_TEMP/upstream/lean\nelse\n  echo \"no checkpoint present (fresh shard)\"\nfi\n"
+      run: |
+        if [ -f "$RUNNER_TEMP/ckpt-restore/build.tar.gz" ] || [ -f "$RUNNER_TEMP/ckpt-restore/build.tar" ]; then
+          bash .github/run2/bsd_ckpt.sh restore "$RUNNER_TEMP/ckpt-restore" "$RUNNER_TEMP/upstream/lean"
+        elif [ -f "$RUNNER_TEMP/ckpt-restore/manifest.txt" ]; then
+          echo "RESTORE FAIL: manifest-only checkpoint artifact (manifest present, no tarball) -- a previous pack failed upstream; refusing silent fresh start" >&2
+          exit 3
+        else
+          echo "no checkpoint present (fresh shard)"
+        fi
     - name: Free restore copies before pack (disk guard)
       if: always()
       run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
@@ -974,13 +1052,15 @@ jobs:
     - name: Pack verified checkpoint (manifest + tar + sha256)
       if: always()
       run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt
-    - name: Upload checkpoint as LATEST (always; verified downstream)
-      if: always()
+    - name: Upload checkpoint as LATEST (only if pack succeeded)
+      if: success()
       uses: actions/upload-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
         retention-days: 14
+        if-no-files-found: error
+        overwrite: true
     - name: Upload shard evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
