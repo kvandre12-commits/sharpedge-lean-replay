@@ -209,7 +209,7 @@ jobs:
         MODE: ${{ inputs.mode }}
         ARTIFACT_ID: ${{ inputs.checkpoint_artifact_id }}
         WANT_SHA: ${{ inputs.checkpoint_zip_sha256 }}
-      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
+      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ] || [ \"$MODE\" = \"comparator\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
         \ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip\" -o \"$RUNNER_TEMP/ckpt.zip\"\n  got=$(sha256sum \"$RUNNER_TEMP/ckpt.zip\" | awk '{print $1}')\n  echo \"verify-mode pinned artifact\
         \ $ARTIFACT_ID sha=$got want=$WANT_SHA\" | tee \"$RUNNER_TEMP/evidence/pinned-artifact.txt\"\n  [ \"$got\" = \"$WANT_SHA\" ] || { echo \"PIN FAIL: zip digest mismatch\"; exit 2; }\n  unzip -o -q\
         \ \"$RUNNER_TEMP/ckpt.zip\" -d \"$RUNNER_TEMP/ckpt\"; rm -f \"$RUNNER_TEMP/ckpt.zip\"\nelse\n  echo \"full mode: checkpoint comes from this run resume-build same-run artifact (download step below)\"\
@@ -402,7 +402,7 @@ jobs:
         MODE: ${{ inputs.mode }}
         ARTIFACT_ID: ${{ inputs.checkpoint_artifact_id }}
         WANT_SHA: ${{ inputs.checkpoint_zip_sha256 }}
-      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
+      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ] || [ \"$MODE\" = \"comparator\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
         \ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip\" -o \"$RUNNER_TEMP/ckpt.zip\"\n  got=$(sha256sum \"$RUNNER_TEMP/ckpt.zip\" | awk '{print $1}')\n  echo \"verify-mode pinned artifact\
         \ $ARTIFACT_ID sha=$got want=$WANT_SHA\" | tee \"$RUNNER_TEMP/evidence/pinned-artifact.txt\"\n  [ \"$got\" = \"$WANT_SHA\" ] || { echo \"PIN FAIL: zip digest mismatch\"; exit 2; }\n  unzip -o -q\
         \ \"$RUNNER_TEMP/ckpt.zip\" -d \"$RUNNER_TEMP/ckpt\"; rm -f \"$RUNNER_TEMP/ckpt.zip\"\nelse\n  echo \"full mode: checkpoint comes from this run resume-build same-run artifact (download step below)\"\
@@ -510,7 +510,7 @@ jobs:
         MODE: ${{ inputs.mode }}
         ARTIFACT_ID: ${{ inputs.checkpoint_artifact_id }}
         WANT_SHA: ${{ inputs.checkpoint_zip_sha256 }}
-      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
+      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ] || [ \"$MODE\" = \"comparator\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
         \ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip\" -o \"$RUNNER_TEMP/ckpt.zip\"\n  got=$(sha256sum \"$RUNNER_TEMP/ckpt.zip\" | awk '{print $1}')\n  echo \"verify-mode pinned artifact\
         \ $ARTIFACT_ID sha=$got want=$WANT_SHA\" | tee \"$RUNNER_TEMP/evidence/pinned-artifact.txt\"\n  [ \"$got\" = \"$WANT_SHA\" ] || { echo \"PIN FAIL: zip digest mismatch\"; exit 2; }\n  unzip -o -q\
         \ \"$RUNNER_TEMP/ckpt.zip\" -d \"$RUNNER_TEMP/ckpt\"; rm -f \"$RUNNER_TEMP/ckpt.zip\"\nelse\n  echo \"full mode: checkpoint comes from this run resume-build same-run artifact (download step below)\"\
