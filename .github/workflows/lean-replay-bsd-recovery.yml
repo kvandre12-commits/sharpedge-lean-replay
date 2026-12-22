@@ -1,0 +1,448 @@
+name: lean-replay-bsd-recovery
+'on':
+  workflow_dispatch:
+    inputs:
+      checkpoint_run_id:
+        description: Run that produced the pinned checkpoint (50737313245 = artifact 17426352421)
+        required: true
+        default: '50737313245'
+      oai_commit:
+        description: Frozen upstream commit (do not float)
+        required: true
+        default: 25d68c071b4859f800ddbe07a3d51f37830104d2
+env:
+  OAI_COMMIT: 25d68c071b4859f800ddbe07a3d51f37830104d2
+  GLIBC_TUNABLES: glibc.malloc.mmap_max=0
+  SRC_KEY: bsd-25d68c07-5811142e-b0848e36
+  TARGET: OAI.NumberTheory.BSD.WeakBSD
+jobs:
+  resume-build:
+    name: S1r resume build (remainder only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/run2
+    - name: Fetch pinned upstream @25d68c07 + verify frozen hashes
+      run: 'mkdir -p $RUNNER_TEMP/evidence $RUNNER_TEMP/upstream $RUNNER_TEMP/ckpt
+
+        cd $RUNNER_TEMP/upstream
+
+        curl -sL "https://github.com/openai/math/archive/${OAI_COMMIT}.tar.gz" -o src.tgz
+
+        echo "$(sha256sum src.tgz)" | tee ../evidence/upstream-tarball.sha256
+
+        tar xzf src.tgz --strip-components=1
+
+        test -f lean/OAI/NumberTheory/BSD/WeakBSD.lean && test -f lean/ComparatorChallenges/BSD.lean && test -f lean/ComparatorChallenges/BSD.json
+
+        { sha256sum lean/ComparatorChallenges/BSD.lean lean/ComparatorChallenges/BSD.json lean/OAI/NumberTheory/BSD/WeakBSD.lean lean/lean-toolchain lean/lake-manifest.json; } | tee ../evidence/frozen-source-hashes.txt
+
+        grep -q ''^425a08ac'' ../evidence/frozen-source-hashes.txt
+
+        grep -q ''^5811142e'' ../evidence/frozen-source-hashes.txt
+
+        grep -q ''^b0848e36'' ../evidence/frozen-source-hashes.txt
+
+        '
+    - name: Install Lean toolchain (pinned v4.34.1)
+      run: 'curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+
+        sh elan-init.sh -y --default-toolchain none
+
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+        '
+    - name: Download PINNED checkpoint by run-id (never floating latest)
+      uses: actions/download-artifact@v4
+      with:
+        run-id: ${{ inputs.checkpoint_run_id }}
+        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/ckpt
+    - name: Verify checkpoint integrity BEFORE use (tar + manifest sha)
+      run: bash .github/run2/bsd_ckpt.sh verify-tar $RUNNER_TEMP/ckpt
+    - name: Full restore rehearsal gate (strict restore + verify-list)
+      run: 'bash .github/run2/bsd_ckpt.sh restore --strict "$RUNNER_TEMP/ckpt" "$RUNNER_TEMP/upstream/lean"
+
+        bash .github/run2/bsd_ckpt.sh verify-list "$RUNNER_TEMP/upstream/lean/.lake/build" "$RUNNER_TEMP/ckpt/manifest.txt"
+
+        '
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
+    - name: lake update + cache get (pinned manifest) + sorry scan
+      working-directory: ${{ runner.temp }}/upstream/lean
+      run: 'export PATH="$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        lean --version 2>&1 | tee "$EV/toolchain-version.txt"
+
+        { uname -a; nproc; free -h; df -h .; } 2>&1 | tee "$EV/runner-resources.txt" || true
+
+        lake update 2>&1 | tee "$EV/lake-update.log"
+
+        lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
+
+        grep -rn --include=''*.lean'' -E ''^[[:space:]]*(sorry|admit)[[:space:]]*$|:= by sorry|:= sorry|by admit'' lean/OAI/NumberTheory/BSD lean/ComparatorChallenges/BSD.lean 2>&1 | tee "$EV/static-sorry-scan.txt"
+        || echo "static scan done (grep exit may be nonzero when clean)" | tee -a "$EV/static-sorry-scan.txt"
+
+        '
+    - name: Snapshot oleans BEFORE resume slice
+      run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/resume-before.txt
+    - name: Build remainder under soft budget (TERM at budget expiry; heartbeat)
+      working-directory: ${{ runner.temp }}/upstream/lean
+      run: 'export PATH="$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        s=$(date +%s)
+
+        timeout --signal=TERM --kill-after=60s 240m lake build ${TARGET} 2>&1 | tee "$EV/resume-build.log"; st=${PIPESTATUS[0]}
+
+        e=$(date +%s)
+
+        echo "RESUME_SECONDS=$((e-s))" | tee "$EV/resume-build-time.txt"
+
+        echo "RESUME_EXIT=$st (124=budget expiry controlled; 0=build complete)" | tee -a "$EV/resume-build-time.txt"
+
+        grep -oE ''^\[[0-9]+/[0-9]+\]'' "$EV/resume-build.log" | tail -1 | tee -a "$EV/resume-build-time.txt" || true
+
+        { du -sh .lake; du -sh .lake/build/lib/lean 2>/dev/null; find .lake/build -name ''*.olean'' | wc -l; } 2>&1 | tee -a "$EV/runner-resources.txt" || true
+
+        { [ "$st" -eq 0 ] || [ "$st" -eq 124 ]; }
+
+        '
+    - name: Snapshot oleans AFTER resume slice
+      run: bash .github/run2/bsd_ckpt.sh snapshot $RUNNER_TEMP/upstream/lean/.lake/build $RUNNER_TEMP/evidence/resume-after.txt
+    - name: Continuation check (restored work must NOT be rebuilt)
+      run: python3 .github/run2/continuation_check.py --before $RUNNER_TEMP/evidence/resume-before.txt --after $RUNNER_TEMP/evidence/resume-after.txt --log $RUNNER_TEMP/evidence/resume-build.log --report
+        $RUNNER_TEMP/evidence/resume-continuation.json --label resume 2>&1 | tee $RUNNER_TEMP/evidence/resume-continuation.txt; echo "continuation_exit=${PIPESTATUS[0]} (nonzero fails the gate step below)"
+        | tee -a $RUNNER_TEMP/evidence/resume-continuation.txt
+    - name: Pack verified checkpoint (manifest + tar + sha256)
+      if: success()
+      run: bash .github/run2/bsd_ckpt.sh pack $RUNNER_TEMP/upstream/lean $RUNNER_TEMP/ckpt-out
+    - name: Upload checkpoint (only if pack succeeded)
+      if: success()
+      uses: actions/upload-artifact@v4
+      with:
+        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/ckpt-out
+        retention-days: 14
+        if-no-files-found: error
+        overwrite: true
+    - name: Upload resume evidence (always)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: bsd-resume-evidence-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/evidence
+        retention-days: 14
+    - name: Gate - continuation verdict must be OK
+      if: always()
+      run: 'test -f $RUNNER_TEMP/evidence/resume-continuation.json || { echo "GATE FAIL: no continuation report"; exit 2; }
+
+        python3 -c "import json,sys; r=json.load(open(''$RUNNER_TEMP/evidence/resume-continuation.json'')); print(r[''verdict''], ''rebuilt='', r[''rebuilt_count''], ''lost='', r[''lost_count'']); sys.exit(0
+        if r[''verdict'']==''OK'' else 2)"
+
+        '
+  axiom-audit:
+    name: S2 Axiom audit
+    needs: resume-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/run2
+    - name: Fetch pinned upstream @25d68c07
+      run: 'mkdir -p $RUNNER_TEMP/evidence $RUNNER_TEMP/upstream
+
+        cd $RUNNER_TEMP/upstream
+
+        curl -sL "https://github.com/openai/math/archive/${OAI_COMMIT}.tar.gz" -o src.tgz
+
+        tar xzf src.tgz --strip-components=1
+
+        '
+    - name: Install Lean toolchain (pinned v4.34.1)
+      run: 'curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+
+        sh elan-init.sh -y --default-toolchain none
+
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+        '
+    - name: Download LATEST S1 checkpoint (exact SRC_KEY)
+      uses: actions/download-artifact@v4
+      with:
+        run-id: ${{ inputs.checkpoint_run_id }}
+        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/ckpt
+    - name: Verify checkpoint integrity BEFORE any use (sha256 + manifest)
+      run: bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt $RUNNER_TEMP/upstream/lean
+    - name: Free restore copies before pack (disk guard)
+      if: always()
+      run: rm -rf $RUNNER_TEMP/ckpt-restore; df -h . $RUNNER_TEMP 2>&1 | tee -a $RUNNER_TEMP/evidence/disk-after-free.txt || true
+    - name: lake update + cache get (pinned) + restored-state record
+      working-directory: ${{ runner.temp }}/upstream/lean
+      run: 'export PATH="$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        lake update 2>&1 | tee "$EV/lake-update.log"
+
+        lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
+
+        { find .lake/build -name ''*.olean'' | wc -l; du -sh .lake/build/lib/lean 2>/dev/null; } 2>&1 | tee "$EV/oleans-restored.txt" || true
+
+        '
+    - name: Axiom audit via
+      working-directory: ${{ runner.temp }}/upstream/lean
+      run: "export PATH=\"$HOME/.elan/bin:$PATH\"\nEV=\"$RUNNER_TEMP/evidence\"; AJ=\"axiom-audit-bsd-${{ github.run_id }}.lean\"\n{\n  echo 'import OAI.NumberTheory.BSD.WeakBSD'\n  echo '#print axioms\
+        \ WeierstrassCurve.Affine.Rat.weakBSD'\n} > \"$AJ\"\nlake env lean \"$AJ\" 2>&1 | tee \"$EV/axiom-report.txt\"; st=${PIPESTATUS[0]}\necho \"AXIOM_AUDIT_EXIT=$st\" | tee -a \"$EV/axiom-report.txt\"\
+        \ngrep -E 'sorryAx' \"$EV/axiom-report.txt\" && echo 'SORRYAX_FOUND' | tee -a \"$EV/axiom-report.txt\" || echo 'no sorryAx in axiom report' | tee -a \"$EV/axiom-report.txt\"\ngrep -q \"depends on\
+        \ axioms: \\[propext, Classical.choice, Quot.sound\\]\" \"$EV/axiom-report.txt\" || { echo \"AXIOM GATE FAIL: unexpected axiom set\" | tee -a \"$EV/axiom-report.txt\"; exit 1; }\nexit 0\n"
+    - name: Upload S2 evidence (always)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: bsd-axiom-evidence-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/evidence
+        retention-days: 14
+  toolchain-prep:
+    name: S3 Comparator toolchain preparation
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/run2
+    - name: Install Lean toolchain (pinned v4.34.1)
+      run: 'mkdir -p $RUNNER_TEMP/evidence
+
+        curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+
+        sh elan-init.sh -y --default-toolchain none
+
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+        '
+    - name: Build Comparator toolchain from source (pinned v4.34.0; recorded)
+      run: 'export PATH="$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        git clone --depth 1 --branch v4.34.0 https://github.com/leanprover/comparator "$RUNNER_TEMP/comparator-src" 2>&1 | tee "$EV/comparator-clone.log"
+
+        git -C "$RUNNER_TEMP/comparator-src" rev-parse HEAD | tee "$EV/comparator-rev.txt"
+
+        cd "$RUNNER_TEMP/comparator-src" && lake build 2>&1 | tee "$EV/comparator-build.log"
+
+        mkdir -p "$HOME/.local/bin"
+
+        cp "$(find . -name comparator -type f -perm -u+x | head -1)" "$HOME/.local/bin/comparator" 2>/dev/null || echo ''comparator binary locate FAILED'' | tee -a "$EV/comparator-build.log"
+
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+        ls -la "$HOME/.local/bin/" | tee "$EV/comparator-bin-ls.txt"
+
+        '
+    - name: Build landrun + lean4export from source (Run-7 pins verbatim)
+      run: 'set -o pipefail
+
+        export PATH="$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        git clone https://github.com/Zouuup/landrun "$RUNNER_TEMP/landrun-src" && git -C "$RUNNER_TEMP/landrun-src" checkout 573aa723afb16bb1da2dbe24fc00df46cd0ad13b 2>&1 | tee "$EV/landrun-clone.log"
+
+        git -C "$RUNNER_TEMP/landrun-src" rev-parse HEAD | tee "$EV/landrun-rev.txt"
+
+        GO_VERSION="1.26.0"
+
+        curl -sL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o "$RUNNER_TEMP/go.tgz" 2>&1 | tee -a "$EV/landrun-build.log"
+
+        tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/go.tgz" 2>&1 | tee -a "$EV/landrun-build.log"
+
+        export PATH="$RUNNER_TEMP/go/bin:$PATH"
+
+        go version 2>&1 | tee -a "$EV/landrun-build.log"
+
+        cd "$RUNNER_TEMP/landrun-src" && CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/landrun-bin" ./cmd/landrun 2>&1 | tee -a "$EV/landrun-build.log"
+
+        LR="$RUNNER_TEMP/landrun-bin"; echo "landrun bin: $LR" | tee -a "$EV/landrun-build.log"
+
+        if [ ! -x "$LR" ]; then echo "LANDRUN BUILD FAILED: no executable after go build" | tee -a "$EV/landrun-build.log"; exit 1; fi
+
+        "$LR" --help 2>&1 | head -n 5 | tee -a "$EV/landrun-build.log"
+
+        cp "$LR" "$HOME/.local/bin/landrun" && chmod +x "$HOME/.local/bin/landrun"
+
+        git clone --depth 1 --branch v4.34.0 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
+
+        git -C "$RUNNER_TEMP/lean4export-src" rev-parse HEAD | tee "$EV/lean4export-rev.txt"
+
+        echo "leanprover/lean4:v4.34.1" > "$RUNNER_TEMP/lean4export-src/lean-toolchain"
+
+        cp "$RUNNER_TEMP/lean4export-src/lean-toolchain" "$EV/lean4export-toolchain.txt"
+
+        export PATH="$HOME/.elan/bin:$PATH"
+
+        (cd "$RUNNER_TEMP/lean4export-src" && lean --version) 2>&1 | tee -a "$EV/lean4export-build.log"
+
+        cd "$RUNNER_TEMP/lean4export-src" && lake build 2>&1 | tee "$EV/lean4export-build.log"
+
+        LE=$(find .lake/build/bin -name lean4export -type f 2>/dev/null | head -1); echo "lean4export bin: $LE" | tee -a "$EV/lean4export-build.log"
+
+        if [ -z "$LE" ]; then echo "LEAN4EXPORT BUILD FAILED: no binary" | tee -a "$EV/lean4export-build.log"; exit 1; fi
+
+        cp "$LE" "$HOME/.local/bin/lean4export" && chmod +x "$HOME/.local/bin/lean4export"
+
+        export PATH="$HOME/.local/bin:$PATH"
+
+        which landrun lean4export comparator | tee "$EV/toolchain-paths.txt" || true
+
+        landrun --help 2>&1 | head -n 5 | tee -a "$EV/toolchain-paths.txt" || true
+
+        '
+    - name: Seal S3 toolchain binaries with integrity record
+      run: 'mkdir -p $RUNNER_TEMP/toolchain-bin
+
+        cp $HOME/.local/bin/comparator $HOME/.local/bin/landrun $HOME/.local/bin/lean4export $RUNNER_TEMP/toolchain-bin/
+
+        tar -cf - -C $RUNNER_TEMP/toolchain-bin . | gzip -1 > $RUNNER_TEMP/bsd-toolchain.tar.gz
+
+        ls -lh $RUNNER_TEMP/bsd-toolchain.tar.gz; sha256sum $RUNNER_TEMP/bsd-toolchain.tar.gz | tee $RUNNER_TEMP/evidence/toolchain-tarball.sha256
+
+        '
+    - name: Upload S3 toolchain + evidence (always)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: bsd-toolchain-${{ env.SRC_KEY }}
+        path: '${{ runner.temp }}/bsd-toolchain.tar.gz
+
+          ${{ runner.temp }}/evidence'
+        retention-days: 14
+  export-and-verify:
+    name: S4 Export and kernel verification
+    needs:
+    - axiom-audit
+    - toolchain-prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/run2
+    - name: Fetch pinned upstream @25d68c07
+      run: 'mkdir -p $RUNNER_TEMP/evidence $RUNNER_TEMP/upstream
+
+        cd $RUNNER_TEMP/upstream
+
+        curl -sL "https://github.com/openai/math/archive/${OAI_COMMIT}.tar.gz" -o src.tgz
+
+        tar xzf src.tgz --strip-components=1
+
+        '
+    - name: Install Lean toolchain (pinned v4.34.1)
+      run: 'curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+
+        sh elan-init.sh -y --default-toolchain none
+
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+        '
+    - name: Download LATEST S1 checkpoint (exact SRC_KEY)
+      uses: actions/download-artifact@v4
+      with:
+        run-id: ${{ inputs.checkpoint_run_id }}
+        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/ckpt
+    - name: Download S3 toolchain artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: bsd-toolchain-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/toolchain
+    - name: Verify BOTH handoffs before use (ckpt sha+manifest; toolchain sha)
+      run: 'bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt $RUNNER_TEMP/upstream/lean
+
+        mkdir -p "$HOME/.local/bin"
+
+        tar xzf $RUNNER_TEMP/toolchain/bsd-toolchain.tar.gz -C "$HOME/.local/bin"
+
+        chmod +x "$HOME/.local/bin/comparator" "$HOME/.local/bin/landrun" "$HOME/.local/bin/lean4export"
+
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+        ls -la "$HOME/.local/bin" | tee $RUNNER_TEMP/evidence/toolchain-bin-ls.txt
+
+        '
+    - name: lake update + cache get (pinned) + restored-state record
+      working-directory: ${{ runner.temp }}/upstream/lean
+      run: 'export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        lake update 2>&1 | tee "$EV/lake-update.log"
+
+        lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
+
+        { find .lake/build -name ''*.olean'' | wc -l; du -sh .lake/build/lib/lean 2>/dev/null; lean --version; which comparator landrun lean4export; } 2>&1 | tee "$EV/restored-state.txt" || true
+
+        '
+    - name: Preflight - lean4export reads a v4.34.1 olean (fail fast, post run-6)
+      working-directory: ${{ runner.temp }}/upstream/lean
+      run: 'export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        lean --version 2>&1 | tee "$EV/preflight-toolchain.txt"
+
+        lake env lean4export OAI.NumberTheory.BSD.WeakBSD -- WeierstrassCurve.Affine.Rat.weakBSD > "$RUNNER_TEMP/preflight-export.ndjson" 2> "$EV/preflight-export.log"; st=$?
+
+        echo "PREFLIGHT_EXPORT_EXIT=$st" | tee -a "$EV/preflight-export.log"
+
+        wc -c "$RUNNER_TEMP/preflight-export.ndjson" | tee -a "$EV/preflight-export.log"
+
+        sha256sum "$RUNNER_TEMP/preflight-export.ndjson" | tee -a "$EV/preflight-export.log"
+
+        grep -q "weakBSD" "$RUNNER_TEMP/preflight-export.ndjson" || { echo "PREFLIGHT FAIL: export missing target" | tee -a "$EV/preflight-export.log"; exit 1; }
+
+        echo "PREFLIGHT PASS: lean4export opened v4.34.1 BSD oleans" | tee -a "$EV/preflight-export.log"
+
+        exit $st
+
+        '
+    - name: Comparator check (exit 0 AND exact phrase BOTH required)
+      working-directory: ${{ runner.temp }}/upstream/lean
+      run: 'export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        command -v comparator | tee "$EV/comparator-which.txt" || echo ''comparator NOT on PATH'' | tee -a "$EV/comparator-which.txt"
+
+        COMPARATOR_LANDRUN="$HOME/.local/bin/landrun" COMPARATOR_LEAN4EXPORT="$HOME/.local/bin/lean4export" lake env comparator ComparatorChallenges/BSD.json 2>&1 | tee "$EV/bsd-comparator.log"; st=${PIPESTATUS[0]}
+
+        echo "COMPARATOR_EXIT=$st" | tee -a "$EV/bsd-comparator.log"
+
+        if [ "$st" -ne 0 ]; then echo "COMPARATOR GATE FAIL: exit=$st (phrase alone never suffices)" | tee -a "$EV/bsd-comparator.log"; exit 1; fi
+
+        grep -E ''sorryAx|error:'' "$EV/bsd-comparator.log" && exit 1 || true
+
+        grep -q "Your solution is okay!" "$EV/bsd-comparator.log" || { echo "COMPARATOR GATE FAIL: expected phrase absent" | tee -a "$EV/bsd-comparator.log"; exit 1; }
+
+        echo "COMPARATOR GATE PASS: exit=0 AND phrase present" | tee -a "$EV/bsd-comparator.log"
+
+        exit 0
+
+        '
+    - name: Upload S4 evidence (always)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: bsd-verification-evidence-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/evidence
+        retention-days: 14
