@@ -10,6 +10,14 @@ name: lean-replay-bsd-recovery
         description: Frozen upstream commit (do not float)
         required: true
         default: 25d68c071b4859f800ddbe07a3d51f37830104d2
+      checkpoint_artifact_id:
+        description: Pinned checkpoint artifact ID (17426352421)
+        required: true
+        default: '17426352421'
+      checkpoint_zip_sha256:
+        description: Expected zip sha256 of pinned artifact
+        required: true
+        default: 429b0195bdd1cf13ddf42c6dfa927252ec018dea8799f064f014b33d2c68b936
 env:
   OAI_COMMIT: 25d68c071b4859f800ddbe07a3d51f37830104d2
   GLIBC_TUNABLES: glibc.malloc.mmap_max=0
@@ -54,12 +62,28 @@ jobs:
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
         '
-    - name: Download PINNED checkpoint by run-id (never floating latest)
-      uses: actions/download-artifact@v4
-      with:
-        run-id: ${{ inputs.checkpoint_run_id }}
-        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
-        path: ${{ runner.temp }}/ckpt
+    - name: Download PINNED checkpoint by artifact ID (API, verified)
+      env: &id001
+        GH_TOKEN: ${{ github.token }}
+        ARTIFACT_ID: ${{ inputs.checkpoint_artifact_id }}
+        WANT_SHA: ${{ inputs.checkpoint_zip_sha256 }}
+      run: 'mkdir -p "$RUNNER_TEMP/ckpt"
+
+        curl -sL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$RUNNER_TEMP/ckpt.zip"
+
+        got=$(sha256sum "$RUNNER_TEMP/ckpt.zip" | awk ''{print $1}'')
+
+        echo "artifact $ARTIFACT_ID zip sha256=$got want=$WANT_SHA" | tee "$RUNNER_TEMP/evidence/pinned-artifact.txt"
+
+        [ "$got" = "$WANT_SHA" ] || { echo "PIN FAIL: zip digest mismatch" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"; exit 2; }
+
+        unzip -o -q "$RUNNER_TEMP/ckpt.zip" -d "$RUNNER_TEMP/ckpt"
+
+        rm -f "$RUNNER_TEMP/ckpt.zip"
+
+        ls -l "$RUNNER_TEMP/ckpt" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"
+
+        '
     - name: Verify checkpoint integrity BEFORE use (tar + manifest sha)
       run: bash .github/run2/bsd_ckpt.sh verify-tar $RUNNER_TEMP/ckpt
     - name: Full restore rehearsal gate (strict restore + verify-list)
@@ -174,12 +198,25 @@ jobs:
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
         '
-    - name: Download LATEST S1 checkpoint (exact SRC_KEY)
-      uses: actions/download-artifact@v4
-      with:
-        run-id: ${{ inputs.checkpoint_run_id }}
-        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
-        path: ${{ runner.temp }}/ckpt
+    - name: Download PINNED checkpoint by artifact ID (API, verified)
+      env: *id001
+      run: 'mkdir -p "$RUNNER_TEMP/ckpt"
+
+        curl -sL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$RUNNER_TEMP/ckpt.zip"
+
+        got=$(sha256sum "$RUNNER_TEMP/ckpt.zip" | awk ''{print $1}'')
+
+        echo "artifact $ARTIFACT_ID zip sha256=$got want=$WANT_SHA" | tee "$RUNNER_TEMP/evidence/pinned-artifact.txt"
+
+        [ "$got" = "$WANT_SHA" ] || { echo "PIN FAIL: zip digest mismatch" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"; exit 2; }
+
+        unzip -o -q "$RUNNER_TEMP/ckpt.zip" -d "$RUNNER_TEMP/ckpt"
+
+        rm -f "$RUNNER_TEMP/ckpt.zip"
+
+        ls -l "$RUNNER_TEMP/ckpt" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"
+
+        '
     - name: Verify checkpoint integrity BEFORE any use (sha256 + manifest)
       run: bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt $RUNNER_TEMP/upstream/lean
     - name: Free restore copies before pack (disk guard)
@@ -355,12 +392,25 @@ jobs:
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
         '
-    - name: Download LATEST S1 checkpoint (exact SRC_KEY)
-      uses: actions/download-artifact@v4
-      with:
-        run-id: ${{ inputs.checkpoint_run_id }}
-        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
-        path: ${{ runner.temp }}/ckpt
+    - name: Download PINNED checkpoint by artifact ID (API, verified)
+      env: *id001
+      run: 'mkdir -p "$RUNNER_TEMP/ckpt"
+
+        curl -sL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$RUNNER_TEMP/ckpt.zip"
+
+        got=$(sha256sum "$RUNNER_TEMP/ckpt.zip" | awk ''{print $1}'')
+
+        echo "artifact $ARTIFACT_ID zip sha256=$got want=$WANT_SHA" | tee "$RUNNER_TEMP/evidence/pinned-artifact.txt"
+
+        [ "$got" = "$WANT_SHA" ] || { echo "PIN FAIL: zip digest mismatch" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"; exit 2; }
+
+        unzip -o -q "$RUNNER_TEMP/ckpt.zip" -d "$RUNNER_TEMP/ckpt"
+
+        rm -f "$RUNNER_TEMP/ckpt.zip"
+
+        ls -l "$RUNNER_TEMP/ckpt" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"
+
+        '
     - name: Download S3 toolchain artifact
       uses: actions/download-artifact@v4
       with:
