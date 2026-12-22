@@ -18,6 +18,10 @@ name: lean-replay-bsd-recovery
         description: Expected zip sha256 of pinned artifact
         required: true
         default: 429b0195bdd1cf13ddf42c6dfa927252ec018dea8799f064f014b33d2c68b936
+      mode:
+        description: full = resume+verify; verify = axiom+Comparator against pinned COMPLETE artifact
+        required: true
+        default: full
 env:
   OAI_COMMIT: 25d68c071b4859f800ddbe07a3d51f37830104d2
   GLIBC_TUNABLES: glibc.malloc.mmap_max=0
@@ -63,7 +67,7 @@ jobs:
 
         '
     - name: Download PINNED checkpoint by artifact ID (API, verified)
-      env: &id001
+      env:
         GH_TOKEN: ${{ github.token }}
         ARTIFACT_ID: ${{ inputs.checkpoint_artifact_id }}
         WANT_SHA: ${{ inputs.checkpoint_zip_sha256 }}
@@ -171,6 +175,7 @@ jobs:
         if r[''verdict'']==''OK'' else 2)"
 
         '
+    if: inputs.mode == 'full'
   axiom-audit:
     name: S2 Axiom audit
     needs: resume-build
@@ -198,25 +203,23 @@ jobs:
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
         '
-    - name: Download PINNED checkpoint by artifact ID (API, verified)
-      env: *id001
-      run: 'mkdir -p "$RUNNER_TEMP/ckpt"
-
-        curl -sL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$RUNNER_TEMP/ckpt.zip"
-
-        got=$(sha256sum "$RUNNER_TEMP/ckpt.zip" | awk ''{print $1}'')
-
-        echo "artifact $ARTIFACT_ID zip sha256=$got want=$WANT_SHA" | tee "$RUNNER_TEMP/evidence/pinned-artifact.txt"
-
-        [ "$got" = "$WANT_SHA" ] || { echo "PIN FAIL: zip digest mismatch" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"; exit 2; }
-
-        unzip -o -q "$RUNNER_TEMP/ckpt.zip" -d "$RUNNER_TEMP/ckpt"
-
-        rm -f "$RUNNER_TEMP/ckpt.zip"
-
-        ls -l "$RUNNER_TEMP/ckpt" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"
-
-        '
+    - name: 'Download checkpoint (full: this-run name / verify: pinned ID)'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MODE: ${{ inputs.mode }}
+        ARTIFACT_ID: ${{ inputs.checkpoint_artifact_id }}
+        WANT_SHA: ${{ inputs.checkpoint_zip_sha256 }}
+      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
+        \ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip\" -o \"$RUNNER_TEMP/ckpt.zip\"\n  got=$(sha256sum \"$RUNNER_TEMP/ckpt.zip\" | awk '{print $1}')\n  echo \"verify-mode pinned artifact\
+        \ $ARTIFACT_ID sha=$got want=$WANT_SHA\" | tee \"$RUNNER_TEMP/evidence/pinned-artifact.txt\"\n  [ \"$got\" = \"$WANT_SHA\" ] || { echo \"PIN FAIL: zip digest mismatch\"; exit 2; }\n  unzip -o -q\
+        \ \"$RUNNER_TEMP/ckpt.zip\" -d \"$RUNNER_TEMP/ckpt\"; rm -f \"$RUNNER_TEMP/ckpt.zip\"\nelse\n  echo \"full mode: checkpoint comes from this run resume-build same-run artifact (download step below)\"\
+        \nfi\n"
+    - name: Download checkpoint same-run (full mode)
+      if: inputs.mode == 'full'
+      uses: actions/download-artifact@v4
+      with:
+        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/ckpt
     - name: Verify checkpoint integrity BEFORE any use (sha256 + manifest)
       run: bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt $RUNNER_TEMP/upstream/lean
     - name: Free restore copies before pack (disk guard)
@@ -248,6 +251,7 @@ jobs:
         name: bsd-axiom-evidence-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/evidence
         retention-days: 14
+    if: always() && (inputs.mode == 'verify' || needs.resume-build.result == 'success')
   toolchain-prep:
     name: S3 Comparator toolchain preparation
     runs-on: ubuntu-latest
@@ -392,25 +396,23 @@ jobs:
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
         '
-    - name: Download PINNED checkpoint by artifact ID (API, verified)
-      env: *id001
-      run: 'mkdir -p "$RUNNER_TEMP/ckpt"
-
-        curl -sL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip" -o "$RUNNER_TEMP/ckpt.zip"
-
-        got=$(sha256sum "$RUNNER_TEMP/ckpt.zip" | awk ''{print $1}'')
-
-        echo "artifact $ARTIFACT_ID zip sha256=$got want=$WANT_SHA" | tee "$RUNNER_TEMP/evidence/pinned-artifact.txt"
-
-        [ "$got" = "$WANT_SHA" ] || { echo "PIN FAIL: zip digest mismatch" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"; exit 2; }
-
-        unzip -o -q "$RUNNER_TEMP/ckpt.zip" -d "$RUNNER_TEMP/ckpt"
-
-        rm -f "$RUNNER_TEMP/ckpt.zip"
-
-        ls -l "$RUNNER_TEMP/ckpt" | tee -a "$RUNNER_TEMP/evidence/pinned-artifact.txt"
-
-        '
+    - name: 'Download checkpoint (full: this-run name / verify: pinned ID)'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MODE: ${{ inputs.mode }}
+        ARTIFACT_ID: ${{ inputs.checkpoint_artifact_id }}
+        WANT_SHA: ${{ inputs.checkpoint_zip_sha256 }}
+      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
+        \ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip\" -o \"$RUNNER_TEMP/ckpt.zip\"\n  got=$(sha256sum \"$RUNNER_TEMP/ckpt.zip\" | awk '{print $1}')\n  echo \"verify-mode pinned artifact\
+        \ $ARTIFACT_ID sha=$got want=$WANT_SHA\" | tee \"$RUNNER_TEMP/evidence/pinned-artifact.txt\"\n  [ \"$got\" = \"$WANT_SHA\" ] || { echo \"PIN FAIL: zip digest mismatch\"; exit 2; }\n  unzip -o -q\
+        \ \"$RUNNER_TEMP/ckpt.zip\" -d \"$RUNNER_TEMP/ckpt\"; rm -f \"$RUNNER_TEMP/ckpt.zip\"\nelse\n  echo \"full mode: checkpoint comes from this run resume-build same-run artifact (download step below)\"\
+        \nfi\n"
+    - name: Download checkpoint same-run (full mode)
+      if: inputs.mode == 'full'
+      uses: actions/download-artifact@v4
+      with:
+        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/ckpt
     - name: Download S3 toolchain artifact
       uses: actions/download-artifact@v4
       with:
@@ -496,3 +498,4 @@ jobs:
         name: bsd-verification-evidence-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/evidence
         retention-days: 14
+    if: always() && needs.axiom-audit.result == 'success'
