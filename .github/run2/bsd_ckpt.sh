@@ -68,12 +68,16 @@ case "$cmd" in
     echo "pack: manifest $(wc -l < "$stage/manifest.txt") files"
     # Calculated disk requirement (replaces the arbitrary >=45G threshold
     # that killed run 50808609580 shard 2 at 43G free with a healthy build).
-    #   need = ceil(1.2 * uncompressed_build_bytes) + SAFETY_MARGIN
-    # 1.2x bounds gzip -1 expansion on olean trees (measured ~0.9x); the
+    #   need = ceil(0.35 * uncompressed_build_bytes) + SAFETY_MARGIN
+    # 0.35x bounds gzip -1 on olean trees (measured 0.118x); the
     # margin (5G) absorbs tar overhead + partial-write slack. Floor:
     # BSD_CKPT_MIN_FREE_G (default 10G). Fail closed BEFORE writing.
     build_bytes=$(du -sb "$build" | cut -f1)
-    est_bytes=$(( build_bytes * 12 / 10 ))
+    # measured tar.gz ratio on this tree = 0.118x (run 50961402520 evidence:
+    # 32.33GB tar -> 3.81GB zip). Ceiling 0.35x is ~3x headroom over
+    # measured; the old 1.2x bound overshot 10x and false-failed a
+    # completed build (35G free vs 42G 'need' for a 4G output).
+    est_bytes=$(( build_bytes * 35 / 100 ))
     need_g=$(( (est_bytes + 5368709120) / 1073741824 ))
     min_g="${BSD_CKPT_MIN_FREE_G:-10}"
     [ "$need_g" -lt "$min_g" ] && need_g="$min_g"
