@@ -19,7 +19,7 @@ name: lean-replay-bsd-recovery
         required: true
         default: 429b0195bdd1cf13ddf42c6dfa927252ec018dea8799f064f014b33d2c68b936
       mode:
-        description: full = resume+verify; verify = axiom+Comparator against pinned COMPLETE artifact
+        description: full = resume+verify; verify = axiom+Comparator vs pinned COMPLETE artifact; comparator = S3+S4b only vs pinned COMPLETE artifact
         required: true
         default: full
 env:
@@ -251,7 +251,7 @@ jobs:
         name: bsd-axiom-evidence-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/evidence
         retention-days: 14
-    if: always() && (inputs.mode == 'verify' || needs.resume-build.result == 'success')
+    if: always() && (inputs.mode == 'full' || inputs.mode == 'verify') && (inputs.mode == 'verify' || needs.resume-build.result == 'success')
   toolchain-prep:
     name: S3 Comparator toolchain preparation
     runs-on: ubuntu-latest
@@ -475,7 +475,7 @@ jobs:
         name: bsd-verification-evidence-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/evidence
         retention-days: 14
-    if: always() && needs.axiom-audit.result == 'success'
+    if: always() && (inputs.mode == 'full' || inputs.mode == 'verify') && needs.axiom-audit.result == 'success'
   comparator-check:
     name: S4b Comparator kernel check
     needs:
@@ -483,6 +483,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/run2
     - name: Fetch pinned upstream @25d68c07
       run: 'mkdir -p $RUNNER_TEMP/evidence $RUNNER_TEMP/upstream
 
@@ -580,3 +583,4 @@ jobs:
         name: bsd-verification-evidence-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/evidence
         retention-days: 14
+    if: always() && (inputs.mode == 'comparator' || needs.export-preflight.result == 'success')
