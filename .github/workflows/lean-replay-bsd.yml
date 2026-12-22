@@ -10,13 +10,11 @@
 # Comparator usage per upstream ComparatorChallenges/README.md:
 #   lake update && lake exe cache get && lake env comparator ComparatorChallenges/Beal.json
 # Requires comparator + landrun + lean4export on PATH (upstream README).
-# Trigger: workflow_dispatch (manual) or push to main.
+# Trigger: workflow_dispatch (manual-dispatch ONLY; push trigger removed 2026-12-22, infra repair).
 name: lean-replay-bsd
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [main]
+  workflow_dispatch:  # manual-dispatch only (infra repair 2026-12-22): no push trigger, no schedule
 
 jobs:
   replay-bsd:
@@ -119,7 +117,7 @@ jobs:
           cd "$RUNNER_TEMP/landrun-src" && CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/landrun-bin" ./cmd/landrun 2>&1 | tee -a "$EV/landrun-build.log"
           LR="$RUNNER_TEMP/landrun-bin"; echo "landrun bin: $LR" | tee -a "$EV/landrun-build.log"
           if [ ! -x "$LR" ]; then echo "LANDRUN BUILD FAILED: no executable after go build" | tee -a "$EV/landrun-build.log"; exit 1; fi
-          "$LR" --help 2>&1 | head -n 5 | tee -a "$EV/landrun-build.log"
+          { "$LR" --help > "$RUNNER_TEMP/landrun-help.txt" 2>&1; st=${PIPESTATUS[0]}; head -n 5 "$RUNNER_TEMP/landrun-help.txt" | tee -a "$EV/landrun-build.log"; [ "$st" -eq 0 ] || { echo "LANDRUN --help FAILED exit=$st" | tee -a "$EV/landrun-build.log"; exit "$st"; }; }
           cp "$LR" "$HOME/.local/bin/landrun" && chmod +x "$HOME/.local/bin/landrun"
           git clone --depth 1 --branch v4.34.0 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export-src" 2>&1 | tee "$EV/lean4export-clone.log"
           git -C "$RUNNER_TEMP/lean4export-src" rev-parse HEAD | tee "$EV/lean4export-rev.txt"
@@ -141,7 +139,7 @@ jobs:
           cp "$LE" "$HOME/.local/bin/lean4export" && chmod +x "$HOME/.local/bin/lean4export"
           export PATH="$HOME/.local/bin:$PATH"
           which landrun lean4export comparator | tee "$EV/toolchain-paths.txt" || true
-          landrun --help 2>&1 | head -n 5 | tee -a "$EV/toolchain-paths.txt" || true
+          { landrun --help > "$RUNNER_TEMP/landrun-help2.txt" 2>&1; st=${PIPESTATUS[0]}; head -n 5 "$RUNNER_TEMP/landrun-help2.txt" | tee -a "$EV/toolchain-paths.txt"; [ "$st" -eq 0 ] || { echo "LANDRUN --help (paths check) FAILED exit=$st" | tee -a "$EV/toolchain-paths.txt"; exit "$st"; }; }
 
       - name: Preflight - lean4export reads a v4.34.1 olean (fail fast, post run-6)
         working-directory: ${{ runner.temp }}/upstream/lean

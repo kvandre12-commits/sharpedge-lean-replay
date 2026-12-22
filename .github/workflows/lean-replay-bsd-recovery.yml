@@ -317,7 +317,7 @@ jobs:
 
         if [ ! -x "$LR" ]; then echo "LANDRUN BUILD FAILED: no executable after go build" | tee -a "$EV/landrun-build.log"; exit 1; fi
 
-        "$LR" --help 2>&1 | head -n 5 | tee -a "$EV/landrun-build.log"
+        { "$LR" --help > "$RUNNER_TEMP/landrun-help.txt" 2>&1; st=${PIPESTATUS[0]}; head -n 5 "$RUNNER_TEMP/landrun-help.txt" | tee -a "$EV/landrun-build.log"; [ "$st" -eq 0 ] || { echo "LANDRUN --help FAILED exit=$st" | tee -a "$EV/landrun-build.log"; exit "$st"; }; }
 
         cp "$LR" "$HOME/.local/bin/landrun" && chmod +x "$HOME/.local/bin/landrun"
 
@@ -345,7 +345,7 @@ jobs:
 
         which landrun lean4export comparator | tee "$EV/toolchain-paths.txt" || true
 
-        landrun --help 2>&1 | head -n 5 | tee -a "$EV/toolchain-paths.txt" || true
+        { landrun --help > "$RUNNER_TEMP/landrun-help2.txt" 2>&1; st=${PIPESTATUS[0]}; head -n 5 "$RUNNER_TEMP/landrun-help2.txt" | tee -a "$EV/toolchain-paths.txt"; [ "$st" -eq 0 ] || { echo "LANDRUN --help (paths check) FAILED exit=$st" | tee -a "$EV/toolchain-paths.txt"; exit "$st"; }; }
 
         '
     - name: Seal S3 toolchain binaries with integrity record
