@@ -378,8 +378,7 @@ jobs:
     - uses: actions/checkout@v4
       with:
         sparse-checkout: .github/run2
-    - &id001
-      name: Fetch pinned upstream @25d68c07
+    - name: Fetch pinned upstream @25d68c07
       run: 'mkdir -p $RUNNER_TEMP/evidence $RUNNER_TEMP/upstream
 
         cd $RUNNER_TEMP/upstream
@@ -389,8 +388,7 @@ jobs:
         tar xzf src.tgz --strip-components=1
 
         '
-    - &id002
-      name: Install Lean toolchain (pinned v4.34.1)
+    - name: Install Lean toolchain (pinned v4.34.1)
       run: 'curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
 
         sh elan-init.sh -y --default-toolchain none
@@ -398,8 +396,7 @@ jobs:
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
         '
-    - &id003
-      name: 'Download checkpoint (full: this-run name / verify: pinned ID)'
+    - name: 'Download checkpoint (full: this-run name / verify: pinned ID)'
       env:
         GH_TOKEN: ${{ github.token }}
         MODE: ${{ inputs.mode }}
@@ -410,21 +407,18 @@ jobs:
         \ $ARTIFACT_ID sha=$got want=$WANT_SHA\" | tee \"$RUNNER_TEMP/evidence/pinned-artifact.txt\"\n  [ \"$got\" = \"$WANT_SHA\" ] || { echo \"PIN FAIL: zip digest mismatch\"; exit 2; }\n  unzip -o -q\
         \ \"$RUNNER_TEMP/ckpt.zip\" -d \"$RUNNER_TEMP/ckpt\"; rm -f \"$RUNNER_TEMP/ckpt.zip\"\nelse\n  echo \"full mode: checkpoint comes from this run resume-build same-run artifact (download step below)\"\
         \nfi\n"
-    - &id004
-      name: Download checkpoint same-run (full mode)
+    - name: Download checkpoint same-run (full mode)
       if: inputs.mode == 'full'
       uses: actions/download-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
-    - &id005
-      name: Download S3 toolchain artifact
+    - name: Download S3 toolchain artifact
       uses: actions/download-artifact@v4
       with:
         name: bsd-toolchain-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/toolchain
-    - &id006
-      name: Verify BOTH handoffs before use (ckpt sha+manifest; toolchain sha)
+    - name: Verify BOTH handoffs before use (ckpt sha+manifest; toolchain sha)
       run: 'bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt $RUNNER_TEMP/upstream/lean
 
         mkdir -p "$HOME/.local/bin"
@@ -438,8 +432,7 @@ jobs:
         ls -la "$HOME/.local/bin" | tee $RUNNER_TEMP/evidence/toolchain-bin-ls.txt
 
         '
-    - &id007
-      name: lake update + cache get (pinned) + restored-state record
+    - name: lake update + cache get (pinned) + restored-state record
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
 
@@ -475,8 +468,7 @@ jobs:
         exit $st
 
         '
-    - &id008
-      name: Upload S4 evidence (always)
+    - name: Upload S4 evidence (always)
       if: always()
       uses: actions/upload-artifact@v4
       with:
@@ -491,13 +483,73 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
-    - *id001
-    - *id002
-    - *id003
-    - *id004
-    - *id005
-    - *id006
-    - *id007
+    - name: Fetch pinned upstream @25d68c07
+      run: 'mkdir -p $RUNNER_TEMP/evidence $RUNNER_TEMP/upstream
+
+        cd $RUNNER_TEMP/upstream
+
+        curl -sL "https://github.com/openai/math/archive/${OAI_COMMIT}.tar.gz" -o src.tgz
+
+        tar xzf src.tgz --strip-components=1
+
+        '
+    - name: Install Lean toolchain (pinned v4.34.1)
+      run: 'curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+
+        sh elan-init.sh -y --default-toolchain none
+
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+        '
+    - name: 'Download checkpoint (full: this-run name / verify: pinned ID)'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MODE: ${{ inputs.mode }}
+        ARTIFACT_ID: ${{ inputs.checkpoint_artifact_id }}
+        WANT_SHA: ${{ inputs.checkpoint_zip_sha256 }}
+      run: "mkdir -p \"$RUNNER_TEMP/ckpt\"\nif [ \"$MODE\" = \"verify\" ]; then\n  curl -sL -H \"Authorization: Bearer $GH_TOKEN\" -H \"Accept: application/vnd.github+json\" \"https://api.github.com/repos/${{\
+        \ github.repository }}/actions/artifacts/${ARTIFACT_ID}/zip\" -o \"$RUNNER_TEMP/ckpt.zip\"\n  got=$(sha256sum \"$RUNNER_TEMP/ckpt.zip\" | awk '{print $1}')\n  echo \"verify-mode pinned artifact\
+        \ $ARTIFACT_ID sha=$got want=$WANT_SHA\" | tee \"$RUNNER_TEMP/evidence/pinned-artifact.txt\"\n  [ \"$got\" = \"$WANT_SHA\" ] || { echo \"PIN FAIL: zip digest mismatch\"; exit 2; }\n  unzip -o -q\
+        \ \"$RUNNER_TEMP/ckpt.zip\" -d \"$RUNNER_TEMP/ckpt\"; rm -f \"$RUNNER_TEMP/ckpt.zip\"\nelse\n  echo \"full mode: checkpoint comes from this run resume-build same-run artifact (download step below)\"\
+        \nfi\n"
+    - name: Download checkpoint same-run (full mode)
+      if: inputs.mode == 'full'
+      uses: actions/download-artifact@v4
+      with:
+        name: bsd-ckpt-latest-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/ckpt
+    - name: Download S3 toolchain artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: bsd-toolchain-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/toolchain
+    - name: Verify BOTH handoffs before use (ckpt sha+manifest; toolchain sha)
+      run: 'bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt $RUNNER_TEMP/upstream/lean
+
+        mkdir -p "$HOME/.local/bin"
+
+        tar xzf $RUNNER_TEMP/toolchain/bsd-toolchain.tar.gz -C "$HOME/.local/bin"
+
+        chmod +x "$HOME/.local/bin/comparator" "$HOME/.local/bin/landrun" "$HOME/.local/bin/lean4export"
+
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+        ls -la "$HOME/.local/bin" | tee $RUNNER_TEMP/evidence/toolchain-bin-ls.txt
+
+        '
+    - name: lake update + cache get (pinned) + restored-state record
+      working-directory: ${{ runner.temp }}/upstream/lean
+      run: 'export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
+
+        EV="$RUNNER_TEMP/evidence"
+
+        lake update 2>&1 | tee "$EV/lake-update.log"
+
+        lake exe cache get 2>&1 | tee "$EV/lake-cache.log"
+
+        { find .lake/build -name ''*.olean'' | wc -l; du -sh .lake/build/lib/lean 2>/dev/null; lean --version; which comparator landrun lean4export; } 2>&1 | tee "$EV/restored-state.txt" || true
+
+        '
     - name: Comparator check (exit 0 AND exact phrase BOTH required)
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
@@ -521,4 +573,10 @@ jobs:
         exit 0
 
         '
-    - *id008
+    - name: Upload S4 evidence (always)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: bsd-verification-evidence-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/evidence
+        retention-days: 14
