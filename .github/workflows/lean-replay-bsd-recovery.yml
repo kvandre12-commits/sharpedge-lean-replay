@@ -367,18 +367,19 @@ jobs:
 
           ${{ runner.temp }}/evidence'
         retention-days: 14
-  export-and-verify:
-    name: S4 Export and kernel verification
+  export-preflight:
+    name: S4a Preflight export
     needs:
     - axiom-audit
     - toolchain-prep
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
     - uses: actions/checkout@v4
       with:
         sparse-checkout: .github/run2
-    - name: Fetch pinned upstream @25d68c07
+    - &id001
+      name: Fetch pinned upstream @25d68c07
       run: 'mkdir -p $RUNNER_TEMP/evidence $RUNNER_TEMP/upstream
 
         cd $RUNNER_TEMP/upstream
@@ -388,7 +389,8 @@ jobs:
         tar xzf src.tgz --strip-components=1
 
         '
-    - name: Install Lean toolchain (pinned v4.34.1)
+    - &id002
+      name: Install Lean toolchain (pinned v4.34.1)
       run: 'curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
 
         sh elan-init.sh -y --default-toolchain none
@@ -396,7 +398,8 @@ jobs:
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
         '
-    - name: 'Download checkpoint (full: this-run name / verify: pinned ID)'
+    - &id003
+      name: 'Download checkpoint (full: this-run name / verify: pinned ID)'
       env:
         GH_TOKEN: ${{ github.token }}
         MODE: ${{ inputs.mode }}
@@ -407,18 +410,21 @@ jobs:
         \ $ARTIFACT_ID sha=$got want=$WANT_SHA\" | tee \"$RUNNER_TEMP/evidence/pinned-artifact.txt\"\n  [ \"$got\" = \"$WANT_SHA\" ] || { echo \"PIN FAIL: zip digest mismatch\"; exit 2; }\n  unzip -o -q\
         \ \"$RUNNER_TEMP/ckpt.zip\" -d \"$RUNNER_TEMP/ckpt\"; rm -f \"$RUNNER_TEMP/ckpt.zip\"\nelse\n  echo \"full mode: checkpoint comes from this run resume-build same-run artifact (download step below)\"\
         \nfi\n"
-    - name: Download checkpoint same-run (full mode)
+    - &id004
+      name: Download checkpoint same-run (full mode)
       if: inputs.mode == 'full'
       uses: actions/download-artifact@v4
       with:
         name: bsd-ckpt-latest-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/ckpt
-    - name: Download S3 toolchain artifact
+    - &id005
+      name: Download S3 toolchain artifact
       uses: actions/download-artifact@v4
       with:
         name: bsd-toolchain-${{ env.SRC_KEY }}
         path: ${{ runner.temp }}/toolchain
-    - name: Verify BOTH handoffs before use (ckpt sha+manifest; toolchain sha)
+    - &id006
+      name: Verify BOTH handoffs before use (ckpt sha+manifest; toolchain sha)
       run: 'bash .github/run2/bsd_ckpt.sh restore $RUNNER_TEMP/ckpt $RUNNER_TEMP/upstream/lean
 
         mkdir -p "$HOME/.local/bin"
@@ -432,7 +438,8 @@ jobs:
         ls -la "$HOME/.local/bin" | tee $RUNNER_TEMP/evidence/toolchain-bin-ls.txt
 
         '
-    - name: lake update + cache get (pinned) + restored-state record
+    - &id007
+      name: lake update + cache get (pinned) + restored-state record
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
 
@@ -468,6 +475,29 @@ jobs:
         exit $st
 
         '
+    - &id008
+      name: Upload S4 evidence (always)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: bsd-verification-evidence-${{ env.SRC_KEY }}
+        path: ${{ runner.temp }}/evidence
+        retention-days: 14
+    if: always() && needs.axiom-audit.result == 'success'
+  comparator-check:
+    name: S4b Comparator kernel check
+    needs:
+    - export-preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+    - *id001
+    - *id002
+    - *id003
+    - *id004
+    - *id005
+    - *id006
+    - *id007
     - name: Comparator check (exit 0 AND exact phrase BOTH required)
       working-directory: ${{ runner.temp }}/upstream/lean
       run: 'export PATH="$HOME/.local/bin:$HOME/.elan/bin:$PATH"
@@ -491,11 +521,4 @@ jobs:
         exit 0
 
         '
-    - name: Upload S4 evidence (always)
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: bsd-verification-evidence-${{ env.SRC_KEY }}
-        path: ${{ runner.temp }}/evidence
-        retention-days: 14
-    if: always() && needs.axiom-audit.result == 'success'
+    - *id008
